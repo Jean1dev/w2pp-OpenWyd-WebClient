@@ -142,4 +142,4 @@ A CI (`.github/workflows/ci.yml`) faz:
 - dialeto em wasm32;
 - build completo da imagem com smoke sem assets.
 
-Ela não cobre a cena com assets, o bucket real nem o jogo online, porque dependem de dados e credenciais privados. Isso roda localmente (ver [setup](setup.md)).
+Ela não cobre a cena com assets, o bucket real nem o jogo online, porque dependem de dados e credenciais privados. Isso roda localmente (ver [setup](setup.md)) ou, sob demanda, no workflow `world-harness.yml` ([harness remoto](remote-harness.md)).
