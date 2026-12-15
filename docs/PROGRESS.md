@@ -1254,3 +1254,23 @@ Estados permitidos: Pendente, Em andamento, Bloqueada (motivo específico), Vali
   - Safari;
   - deploy.
 - **Próximo passo:** fase `settings` com o runtime real, com tela cheia e modo inteiro no Field.
+
+### 15/12/2026 — issue #45: o Mestre Grifo não chegava ao servidor
+
+- **Pedido do usuário:** issue [#45](https://github.com/Jean1dev/w2pp-OpenWyd-WebClient/issues/45), "Bug ao utilizar o Grifo".
+- **Causa (confirmado em fonte):**
+  - a lista de viagem do Mestre Grifo (`TMFieldScene::AirMove_Start`/`AirMove_End`) manda `MSG_STANDARDPARM2` com opcode `0x0AD9` (`MSG_AirMove_Start_Opcode`, `Basedef.h:53`): Parm1 é a rota (0..4) e Parm2 é 1 no início e 2 no fim;
+  - `WydDialectOutbound` não conhecia o `0x0AD9` e o descartava como `WYD_STAT_OUT_DROP_UNKNOWN`;
+  - o cliente fazia a animação do voo, mas o servidor nunca recebia o pedido. Por isso não havia teleporte, e a posição local ficava diferente da do servidor.
+- **Servidor (confirmado em execução):** em 15/12, entre 00:19 e 00:25 UTC, um bot headless mandou o `0x0AD9` direto ao tm-server do Railway com as rotas 1, 2, 3, 4 e 0. Os destinos foram `(2372,2099)`, `(2220,1714)`, `(2365,2279)`, `(1826,1771)` e `(2372,2099)`, com o teleporte chegando uns 9,5 s depois, sem cobrança. O defeito está só no cliente web.
+- **Correção:** `OpMasterGriff = 0xAD9` passa sem alteração com o tamanho de `MSG_STANDARDPARM2` (20 bytes); um frame curto é recusado.
+- **Arquivos:** `client/dialect/WydDialect.cpp`, `tools/protocol/dialect_test.cpp` e este progresso.
+- **Comandos e resultados:**
+  - `python tools/apply_openwyd_patches.py`: 0001–0033 aplicados;
+  - `npm run protocol:dialect` (`run_dialect_test.py`): 815 verificações, 0 falhas (eram 813 antes);
+  - build do runtime (`build_tmproject_wasm_objects.py` + `link_tmproject_wasm_startup.py --dev`): 115 objetos, `undefined_total=0`.
+- **Não executado:** a viagem pelo navegador (harness) e o cliente Windows.
+- **Observações, não corrigidas aqui:**
+  - a rota 0 da lista do cliente é `(2112,2051)`, mas o servidor leva o warp 0 para Defensor de Almas `(2372,2099)`;
+  - o servidor ignora o Parm2, então o `AirMove_End` (Parm2 2) pode gerar um segundo teleporte 9,5 s depois. Isso não foi medido.
+- **Próximo passo:** deploy e testar a viagem pelo portal.

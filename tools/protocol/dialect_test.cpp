@@ -429,6 +429,18 @@ static void TestOutbound()
 		CHECK(WydDialectOutbound(reinterpret_cast<char*>(&quest), sizeof(quest), wire, sizeof(wire), &size) == WYD_DIALECT_PASS);
 		CHECK(WydDialectOutbound(reinterpret_cast<char*>(&quest), 16, wire, sizeof(wire), &size) == WYD_DIALECT_DROP);
 	}
+	// MasterGriff: StandardParm2(route, start/end) of the Grifo travel list passes
+	// unchanged (issue #45: it was dropped as unknown, so the flight never reached
+	// the server); a short frame is refused.
+	{
+		MSG_STANDARDPARM2 griff{};
+		griff.Header.Type = 0xAD9;
+		griff.Header.Size = sizeof(griff);
+		griff.Parm1 = 2;
+		griff.Parm2 = 1;
+		CHECK(WydDialectOutbound(reinterpret_cast<char*>(&griff), sizeof(griff), wire, sizeof(wire), &size) == WYD_DIALECT_PASS);
+		CHECK(WydDialectOutbound(reinterpret_cast<char*>(&griff), 16, wire, sizeof(wire), &size) == WYD_DIALECT_DROP);
+	}
 	// Unmapped opcodes (here CombineItem 0x3A6) are never sent.
 	char chat[156] = {static_cast<char>(156), 0, 0, 0, static_cast<char>(0xA6), 0x03};
 	CHECK(WydDialectOutbound(chat, sizeof(chat), wire, sizeof(wire), &size) == WYD_DIALECT_DROP);
