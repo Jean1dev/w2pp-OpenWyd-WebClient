@@ -1234,6 +1234,27 @@ Estados permitidos: Pendente, Em andamento, Bloqueada (motivo específico), Vali
   - domínio público.
 - **Próximo passo:** rodar `settings` e `audio`; PR, deploy e conferir pelo portal.
 
+### 14/12/2026 — issue #350 do servidor: tamanho na tela e tela cheia
+
+- **Pedido:** um jogador pediu acesso às configurações de vídeo, principalmente a resolução, "nem que por config.txt" ([Jean1dev/w2pp-OpenWYD#350](https://github.com/Jean1dev/w2pp-OpenWYD/issues/350)). O servidor não controla isso.
+- **Confirmado em fonte:**
+  - o 7662 lê só o `Config.bin`, nunca um `config.txt`;
+  - no WASM, a resolução é o tamanho do canvas, e o painel já a trocava;
+  - suavização, versão da UI e câmera são sobrescritas no `Initialize`;
+  - só há resoluções 4:3 e 5:4.
+  Detalhes na [evidência](evidence/07-web/2026-12-14-video-settings.md).
+- **Arquivos:** `web/settings.{js,css}`, `web/client.js`, `tools/verify_settings_ui.mjs`, `tools/verify_world.mjs` (seletor `#wyd-scale`), a evidência e este progresso.
+- **Mudança:**
+  - "Ampliar" virou **Tamanho**: *Original*, *Múltiplo inteiro (nítido)* e *Ajustar à janela*;
+  - novo botão **Tela cheia** (a página inteira, com Esc preso ao jogo no Chrome e no Edge);
+  - o `fit` antigo migra para *Ajustar à janela*.
+- **Comandos e resultados:** `npm run settings:ui` 52/52 (Chromium e Firefox, runtime falso); `npm run world:checks` 45/45.
+- **Não executado:**
+  - runtime real, Field e a fase `settings` online (pouca RAM, issue #6);
+  - Safari;
+  - deploy.
+- **Próximo passo:** fase `settings` com o runtime real, com tela cheia e modo inteiro no Field.
+
 ### 15/12/2026 — issue #45: o Mestre Grifo não chegava ao servidor
 
 - **Pedido do usuário:** issue [#45](https://github.com/Jean1dev/w2pp-OpenWyd-WebClient/issues/45), "Bug ao utilizar o Grifo".

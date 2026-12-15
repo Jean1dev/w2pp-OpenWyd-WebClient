@@ -27,7 +27,7 @@ const Loader = (() => {
   const MIB = 1048576;
   const TIPS = [
     "Clique no chão para andar.",
-    "Música, efeitos e resolução ficam no botão de configurações, no canto da tela.",
+    "Música, efeitos, resolução e tela cheia ficam no botão de configurações, no canto da tela.",
     "Depois do primeiro acesso, os dados do jogo ficam guardados no navegador.",
     "Conta, senha e PIN são digitados só na tela do jogo; a página não os guarda."
   ];

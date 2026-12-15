@@ -19,6 +19,12 @@
 .wyd-settings-confirm { margin: 6px 0; padding: 8px; border: 1px solid #5a4a22; border-radius: 3px; background: #2a2618; }
 .wyd-settings-confirm p { margin: 0 0 8px; }
 .wyd-settings-confirm button + button { margin-left: 6px; }
-.wyd-settings-check { display: block; margin-top: 8px; }
+.wyd-settings .wyd-settings-wide { display: block; width: 100%; margin-top: 8px; }
 .wyd-settings-note { margin: 4px 0; font-size: 12px; color: #c9a35a; }
 canvas.wyd-fit { max-width: none; }
+/* Múltiplo inteiro (2×, 3×…): cada pixel vira um bloco, sem borrar. */
+canvas.wyd-crisp { image-rendering: pixelated; }
+/* Tela cheia da página: só o jogo, o chat e o painel. */
+:root:fullscreen { background: #15171b; }
+:root:fullscreen body { margin: 8px; }
+:root:fullscreen body > h1, :root:fullscreen #identity { display: none; }
