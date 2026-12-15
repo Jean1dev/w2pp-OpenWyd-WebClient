@@ -232,6 +232,7 @@ enum : unsigned short
 	OpTrade = 0x383,
 	OpQuitTrade = 0x384,
 	OpCNFCheck = 0x386,
+	OpMasterGriff = 0xAD9,
 };
 
 int g_clientVersion = 0;
@@ -1372,6 +1373,10 @@ int WydDialectOutbound(const char* msg, int msgSize, char* out, int outCap, int*
 		return OutPass(msgSize, kHeader, op);
 	case OpQuest: // StandardParm2(npc, confirm): a click on a quest NPC (TMFieldScene
 		// MouseClick_QuestNPC); the server reads both ints (handler/misc.go quest).
+		return OutPass(msgSize, static_cast<int>(sizeof(MSG_STANDARDPARM2)), op);
+	case OpMasterGriff: // StandardParm2(route, 1 start | 2 end): the Mestre Grifo
+		// travel list (TMFieldScene AirMove_Start/AirMove_End); the server reads both
+		// ints and teleports to the route's destination (handler/misc.go masterGriff).
 		return OutPass(msgSize, static_cast<int>(sizeof(MSG_STANDARDPARM2)), op);
 	case OpReqTeleport: // StandardParm(0); the server reads only the header
 	case OpChangeCity:  // StandardParm(village); the server derives it from the position
