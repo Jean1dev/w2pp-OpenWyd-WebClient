@@ -1482,7 +1482,7 @@ async function main() {
       // 100%); "fit" matters when there is room to grow, so widen the window.
       await pg.setViewportSize({ width: 1900, height: 1300 });
       await setOpen(true);
-      await pg.locator('#wyd-fit').check();
+      await pg.locator('#wyd-scale').selectOption('fit');
       await setOpen(false);
       await sleep(1000);
       resolutions.push(await measure('1280x1024', true));

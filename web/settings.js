@@ -1,16 +1,22 @@
 "use strict";
-// Painel de configurações da página: volume de música e efeitos, resolução e
-// ajuste do canvas à janela. Faz o papel do editor externo do Config.bin.
+// Painel de configurações da página: volume de música e efeitos, resolução,
+// tamanho do canvas na tela e tela cheia. Faz o papel do editor externo do
+// Config.bin (o WYD.exe não lê config.txt; só o Config.bin binário).
 // Guarda só preferências locais em localStorage; nunca credenciais.
 //
 // Níveis na escala do Config.bin (0..100; 0 = desligado). O runtime aplica as
 // curvas originais (patch 0023). Sem preferência salva vale o Config.bin.
 // A resolução é lida pelo runtime no boot (tamanho do canvas), então trocar
-// recarrega a página.
+// recarrega a página. O tamanho na tela e a tela cheia só mudam a exibição
+// (CSS), ao vivo; a tela cheia não é salva, porque o navegador só a aceita
+// depois de um gesto do jogador.
 window.WydSettings = (() => {
   const STORAGE_KEY = "wyd.settings.v1";
   const RESOLUTIONS = ["640x480", "800x600", "1024x768", "1280x1024", "1600x1200"];
   const DEFAULT_RESOLUTION = "800x600";
+  // off: tamanho da resolução; integer: o maior múltiplo inteiro que cabe
+  // (pixels nítidos); fit: o maior tamanho que cabe, mantendo a proporção.
+  const SCALES = [["off", "Original (1:1)"], ["integer", "Múltiplo inteiro (nítido)"], ["fit", "Ajustar à janela"]];
   const GUTTER = 16;
 
   let canvas = null;
@@ -34,13 +40,15 @@ window.WydSettings = (() => {
     return {
       audio,
       resolution: RESOLUTIONS.includes(saved?.resolution) ? saved.resolution : DEFAULT_RESOLUTION,
-      fit: saved?.fit === true
+      // Antes havia só o booleano "fit" (ampliar mantendo proporção).
+      scale: SCALES.some(([v]) => v === saved?.scale) ? saved.scale : saved?.fit === true ? "fit" : "off"
     };
   }
 
   function save() {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(prefs));
+      // "fit" continua gravado para uma página antiga ler a mesma preferência.
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...prefs, fit: prefs.scale === "fit" }));
     } catch {
       // Sem armazenamento (aba privada, bloqueio): vale só nesta sessão.
     }
@@ -62,12 +70,28 @@ window.WydSettings = (() => {
     call("_wyd_audio_set_levels", effects, music);
   }
 
-  // ---- ajuste à janela ----
+  // ---- tamanho na tela e tela cheia ----
+  function fullscreenElement() {
+    return document.fullscreenElement ?? document.webkitFullscreenElement ?? null;
+  }
+
+  function fullscreenSupported() {
+    return !!(document.fullscreenEnabled || document.webkitFullscreenEnabled);
+  }
+
+  // Em tela cheia, "Original" ficaria pequeno no meio da tela: vale "Ajustar".
+  function effectiveScale() {
+    return fullscreenElement() && prefs.scale === "off" ? "fit" : prefs.scale;
+  }
+
   // Tamanho exibido calculado em pixels: o retângulo do canvas é exatamente a
   // área desenhada, então logicalPoint() das páginas continua acertando o clique.
   function layout() {
     if (!canvas) return;
-    if (!prefs.fit) {
+    const mode = effectiveScale();
+    canvas.classList.toggle("wyd-fit", mode !== "off");
+    canvas.classList.remove("wyd-crisp");
+    if (mode === "off") {
       canvas.style.width = "";
       canvas.style.height = "";
       return;
@@ -77,7 +101,12 @@ window.WydSettings = (() => {
     const availW = stage ? stage.clientWidth : document.documentElement.clientWidth - 2 * GUTTER;
     const top = canvas.getBoundingClientRect().top + window.scrollY;
     const availH = window.innerHeight - top - GUTTER;
-    const scale = Math.max(0.1, Math.min(availW / canvas.width, availH / canvas.height));
+    let scale = Math.max(0.1, Math.min(availW / canvas.width, availH / canvas.height));
+    // Sem espaço nem para 1×, reduz como "Ajustar" em vez de cortar o canvas.
+    if (mode === "integer" && scale >= 1) {
+      scale = Math.floor(scale);
+      canvas.classList.toggle("wyd-crisp", scale > 1);
+    }
     canvas.style.width = `${Math.floor(canvas.width * scale)}px`;
     canvas.style.height = `${Math.floor(canvas.height * scale)}px`;
   }
@@ -88,9 +117,35 @@ window.WydSettings = (() => {
     const { width, height } = size(prefs.resolution);
     canvas.width = width;
     canvas.height = height;
-    canvas.classList.toggle("wyd-fit", prefs.fit);
     layout();
     window.addEventListener("resize", layout);
+    for (const type of ["fullscreenchange", "webkitfullscreenchange"]) {
+      document.addEventListener(type, onFullscreenChange);
+    }
+  }
+
+  function onFullscreenChange() {
+    if (!fullscreenElement()) navigator.keyboard?.unlock?.();
+    layout();
+    if (ui) render();
+    canvas?.focus({ preventScroll: true });
+  }
+
+  async function toggleFullscreen() {
+    try {
+      if (fullscreenElement()) {
+        await (document.exitFullscreen ?? document.webkitExitFullscreen).call(document);
+        return;
+      }
+      // A página inteira (jogo, chat e este painel), não só o canvas: em tela
+      // cheia o navegador letterboxa o elemento e o clique perderia o mapeamento.
+      const root = document.documentElement;
+      await (root.requestFullscreen ?? root.webkitRequestFullscreen).call(root);
+      // Chrome/Edge: Esc vai para o jogo; segurar Esc sai da tela cheia.
+      await navigator.keyboard?.lock?.(["Escape"]).catch(() => {});
+    } catch {
+      // Recusado (iframe sem permissão, política do navegador): nada muda.
+    }
   }
 
   // Depois do onRuntimeInitialized e antes de _wyd_boot_client.
@@ -108,7 +163,11 @@ window.WydSettings = (() => {
   function snapshot() {
     return {
       resolution: canvas ? `${canvas.width}x${canvas.height}` : null,
-      fit: prefs.fit,
+      fit: prefs.scale === "fit",
+      scale: prefs.scale,
+      displayScale: effectiveScale(),
+      displayed: canvas ? [canvas.offsetWidth, canvas.offsetHeight] : null,
+      fullscreen: !!fullscreenElement(),
       effects: call("_wyd_audio_get_level", 0),
       music: call("_wyd_audio_get_level", 1),
       saved: prefs.audio ? effectiveLevels() : null
@@ -219,15 +278,30 @@ window.WydSettings = (() => {
     cancel.textContent = "Cancelar";
     confirm.append(confirmText, apply, cancel);
 
-    const fitLabel = document.createElement("label");
-    fitLabel.className = "wyd-settings-check";
-    const fit = document.createElement("input");
-    fit.type = "checkbox";
-    fit.id = "wyd-fit";
-    fitLabel.append(fit, " Ampliar mantendo proporção");
+    const scaleRow = document.createElement("div");
+    scaleRow.className = "wyd-settings-row";
+    const scaleLabel = document.createElement("label");
+    scaleLabel.htmlFor = "wyd-scale";
+    scaleLabel.textContent = "Tamanho";
+    const scale = document.createElement("select");
+    scale.id = "wyd-scale";
+    for (const [value, text] of SCALES) {
+      const opt = document.createElement("option");
+      opt.value = value;
+      opt.textContent = text;
+      scale.append(opt);
+    }
+    scaleRow.append(scaleLabel, scale);
+
+    const fullscreen = document.createElement("button");
+    fullscreen.type = "button";
+    fullscreen.id = "wyd-fullscreen";
+    fullscreen.className = "wyd-settings-wide";
+    const displayNote = document.createElement("p");
+    displayNote.className = "wyd-settings-note";
 
     panel.append(soundTitle, music.row, effects.row, soundNote,
-      displayTitle, resRow, confirm, fitLabel);
+      displayTitle, resRow, confirm, scaleRow, fullscreen, displayNote);
     details.append(summary, panel);
 
     for (const [kind, row] of [["music", music], ["effects", effects]]) {
@@ -251,18 +325,19 @@ window.WydSettings = (() => {
       save();
       location.reload();
     });
-    fit.addEventListener("change", () => {
-      prefs.fit = fit.checked;
+    scale.addEventListener("change", () => {
+      if (!SCALES.some(([v]) => v === scale.value)) return;
+      prefs.scale = scale.value;
       save();
-      canvas?.classList.toggle("wyd-fit", prefs.fit);
       layout();
     });
+    fullscreen.addEventListener("click", toggleFullscreen);
     // Teclas só chegam ao jogo pelo canvas; ao fechar o painel, o foco volta.
     details.addEventListener("toggle", () => {
       if (!details.open) canvas?.focus({ preventScroll: true });
     });
 
-    ui = { details, music, effects, soundNote, resolution, confirm, fit };
+    ui = { details, music, effects, soundNote, resolution, confirm, scale, fullscreen, displayNote };
     document.body.prepend(details);
   }
 
@@ -286,7 +361,15 @@ window.WydSettings = (() => {
     ui.soundNote.textContent = live ? "" : "Este runtime não tem controle de volume.";
     ui.soundNote.hidden = live;
     if (ui.confirm.hidden) ui.resolution.value = canvas ? `${canvas.width}x${canvas.height}` : prefs.resolution;
-    ui.fit.checked = prefs.fit;
+    ui.scale.value = prefs.scale;
+    const full = !!fullscreenElement();
+    ui.fullscreen.textContent = full ? "Sair da tela cheia" : "Tela cheia";
+    ui.fullscreen.disabled = !fullscreenSupported();
+    ui.displayNote.textContent = !fullscreenSupported()
+      ? "Este navegador não permite tela cheia nesta página."
+      : navigator.keyboard?.lock
+        ? "Em tela cheia, segure Esc para sair."
+        : "Em tela cheia, Esc sai da tela cheia antes de chegar ao jogo.";
   }
 
   return { applyBeforeBoot, beforeBoot, afterBoot, snapshot };
