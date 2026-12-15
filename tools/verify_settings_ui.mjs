@@ -151,7 +151,7 @@ for (const [name, type] of [['chromium', chromium], ['firefox', firefox]]) {
   await centerHit('sem ampliar');
   await page.setViewportSize({ width: 1920, height: 1200 });
   await page.click('.wyd-settings > summary');
-  await page.check('#wyd-fit');
+  await page.selectOption('#wyd-scale', 'fit');
   await page.click('.wyd-settings > summary');
   const big = await centerHit('ampliado');
   const fits = await page.evaluate(() => document.getElementById('canvas').getBoundingClientRect().bottom <= innerHeight + 1);
@@ -162,6 +162,58 @@ for (const [name, type] of [['chromium', chromium], ['firefox', firefox]]) {
     await new Promise(r => setTimeout(r, 20));
   }
   await centerHit('ampliado em janela estreita');
+
+  // 7b. Múltiplo inteiro: 2× quando cabe (pixels nítidos), 1× quando não cabe.
+  await page.setViewportSize({ width: 3000, height: 2000 });
+  await page.click('.wyd-settings > summary');
+  await page.selectOption('#wyd-scale', 'integer');
+  await page.click('.wyd-settings > summary');
+  let box = await centerHit('inteiro em janela grande');
+  s = await page.evaluate(() => ({ crisp: document.getElementById('canvas').classList.contains('wyd-crisp'),
+    stored: JSON.parse(localStorage.getItem('wyd.settings.v1')) }));
+  check(`${name}: inteiro 2× nítido`, Math.round(box.width) === 2048 && Math.round(box.height) === 1536 && s.crisp
+    && s.stored.scale === 'integer' && s.stored.fit === false, `${Math.round(box.width)}x${Math.round(box.height)}`);
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  for (let i = 0; i < 100 && (await page.locator('#canvas').boundingBox()).width > 1024; i++) {
+    await new Promise(r => setTimeout(r, 20));
+  }
+  box = await centerHit('inteiro 1×');
+  s = await page.evaluate(() => document.getElementById('canvas').classList.contains('wyd-crisp'));
+  check(`${name}: inteiro cai para 1× sem borrar`, Math.round(box.width) === 1024 && !s, `${Math.round(box.width)}`);
+
+  // 7c. Tela cheia: a página inteira; "Original" vira "Ajustar" enquanto durar.
+  await page.click('.wyd-settings > summary');
+  await page.selectOption('#wyd-scale', 'off');
+  await page.click('#wyd-fullscreen');
+  for (let i = 0; i < 100 && !(await page.evaluate(() => !!document.fullscreenElement)); i++) {
+    await new Promise(r => setTimeout(r, 20));
+  }
+  await new Promise(r => setTimeout(r, 100));
+  s = await page.evaluate(() => ({ snap: WydSettings.snapshot(), label: document.getElementById('wyd-fullscreen').textContent,
+    focus: document.activeElement?.id, stored: JSON.parse(localStorage.getItem('wyd.settings.v1')).scale }));
+  check(`${name}: tela cheia ativa`, s.snap.fullscreen && s.snap.displayScale === 'fit' && s.snap.scale === 'off'
+    && s.label === 'Sair da tela cheia' && s.focus === 'canvas' && s.stored === 'off', JSON.stringify({ ...s.snap, label: s.label, focus: s.focus }));
+  if (s.snap.fullscreen) {
+    await page.click('.wyd-settings > summary');
+    await centerHit('em tela cheia');
+    await page.click('.wyd-settings > summary');
+    await page.click('#wyd-fullscreen');
+    for (let i = 0; i < 100 && (await page.evaluate(() => !!document.fullscreenElement)); i++) {
+      await new Promise(r => setTimeout(r, 20));
+    }
+    await new Promise(r => setTimeout(r, 100));
+    s = await page.evaluate(() => ({ snap: WydSettings.snapshot(), label: document.getElementById('wyd-fullscreen').textContent }));
+    check(`${name}: sair da tela cheia volta ao original`, !s.snap.fullscreen && s.snap.displayScale === 'off'
+      && s.snap.displayed[0] === 1024 && s.label === 'Tela cheia', JSON.stringify(s.snap));
+  }
+  await page.click('.wyd-settings > summary');
+
+  // 7d. Preferência antiga ({fit: true}) vira "Ajustar à janela".
+  await page.evaluate(() => localStorage.setItem('wyd.settings.v1', JSON.stringify({ resolution: '800x600', fit: true })));
+  await page.reload();
+  await ready(page);
+  s = await page.evaluate(() => ({ snap: WydSettings.snapshot(), sel: document.getElementById('wyd-scale').value }));
+  check(`${name}: preferência antiga "fit" migra`, s.snap.scale === 'fit' && s.sel === 'fit' && s.snap.resolution === '800x600', JSON.stringify(s));
 
   // 8. Preferência corrompida não quebra a página.
   await page.evaluate(() => localStorage.setItem('wyd.settings.v1', '{nope'));
