@@ -3,7 +3,8 @@
 # synthetic fixtures under docs/evidence. The operator's game data and the
 # test accounts are private and never used here; the online scenarios
 # (tools/verify_world*.mjs) and the asset-backed browser smoke run locally
-# (docs/setup.md, docs/deploy.md).
+# (docs/setup.md, docs/deploy.md) or, on demand, in world-harness.yml
+# (docs/remote-harness.md), never on push or pull_request.
 name: CI
 
 on:
@@ -66,6 +67,8 @@ jobs:
         run: python -m unittest discover -s tools -p test_asset_conversion.py -v
       - name: Public export checker tests
         run: python -m unittest discover -s tools -p test_public_exports.py -v
+      - name: Asset download (remote harness) tests
+        run: python -m unittest discover -s tools -p test_fetch_assets_s3.py -v
       - name: Harness scripts parse
         run: node --check tools/verify_world.mjs && node --check tools/verify_world_suite.mjs
       - name: Vectors and dialect fixtures are reproducible
