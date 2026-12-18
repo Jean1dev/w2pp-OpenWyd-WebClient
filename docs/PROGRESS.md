@@ -35,6 +35,7 @@ Atualização: 02/10/2026. O cliente web, via gateway próprio, faz no tm-server
    - operador: o `Config.bin` do dataset traz música 0, então o jogador entra sem música; decidir se a página define um padrão;
    - leitura do pacote do IndexedDB: um contador de tempo ficaria parado (a leitura bloqueia a página); em seu lugar, um aviso fixo de espera, verificado com o pacote real em Chromium e Firefox ([evidência](evidence/07-web/2026-10-06-real-package.md#revisão-de-06102026-noite-aviso-na-leitura-do-cache));
    - operador, no domínio público: primeiro acesso e reabertura pelo portal.
+   - 7.3 mobile ([ADR 021](decisions/021-mobile-input.md)): camada web pronta e testada com runtime falso em emulação; falta runtime real, duas sessões e aparelhos reais (Android/Chrome e iPhone/Safari). Depois, fase 4: resolução não 4:3 e escala da UI no runtime.
 6. Servidor ([ADR 019](decisions/019-duplicate-login-and-whisper.md)):
    - sussurro (nome de quem envia, espaço contra o corte do `&String[1]`, `/r`): [PR #374](https://github.com/Jean1dev/w2pp-OpenWYD/pull/374), `patches/server/0008`;
    - login duplicado como o original (derruba e salva a sessão antiga; a nova recebe `0x011D`/`0x011C` e tenta de novo): [PR #375](https://github.com/Jean1dev/w2pp-OpenWYD/pull/375), `patches/server/0009`;
@@ -1274,3 +1275,14 @@ Estados permitidos: Pendente, Em andamento, Bloqueada (motivo específico), Vali
   - a rota 0 da lista do cliente é `(2112,2051)`, mas o servidor leva o warp 0 para Defensor de Almas `(2372,2099)`;
   - o servidor ignora o Parm2, então o `AirMove_End` (Parm2 2) pode gerar um segundo teleporte 9,5 s depois. Isso não foi medido.
 - **Próximo passo:** deploy e testar a viagem pelo portal.
+
+### 18/12/2026 — etapa 7.3: layout mobile e controles por toque
+
+- **Pedido do usuário:** a página aberta no celular é injogável; detectar o dispositivo e trocar para um visual e controles possíveis no celular, como base da futura versão mobile. Decisões: só paisagem, primeira entrega só na camada web, detecção automática com escolha manual, testes em Android e iPhone reais.
+- **Decisão:** [ADR 021](decisions/021-mobile-input.md). Toque e HUD geram só as mesmas mensagens de mouse e teclado do desktop; nada no runtime, dialeto ou servidor.
+- **Confirmado em fonte:** giro da câmera pelo botão do meio (`EventTranslator.cpp:300`, índice 2 no shim) e a tabela de teclas do HUD (`TMFieldScene.cpp`, handlers de `OnCharEvent`).
+- **Arquivos:** novos `web/device.js`, `web/touch.js`, `web/mobile-hud.js`, `web/mobile.css`, `web/manifest.webmanifest`, `web/icon.svg`, `tools/verify_mobile_ui.mjs`, ADR 021 e [evidência](evidence/07-web/2026-12-18-mobile.md); alterados `web/client.html`, `web/client.js` (conversão de coordenadas única e ligação do toque), `web/settings.js` (opção Layout, escala e resolução do mobile, tela cheia com trava de paisagem), `web/chat.js` (gaveta), `gateway/internal/relay/static.go` (MIME), `package.json` (`mobile:ui`), `docs/ACCEPTANCE.md`.
+- **Comandos e resultados:** `npm run mobile:ui` 69/69 (Pixel 7 e iPhone 14 emulados no Chromium, runtime falso, toques por CDP); `npm run settings:ui` 52/52; `npm run loading:ui` 66/66; `npm run chat:ui` 69/69; `go test ./internal/relay/` ok.
+- **Não executado:** runtime real, duas sessões e relogin; WebKit; nenhum aparelho real. Mobile **não** é declarado suportado.
+- **Limitações:** a UI original continua pequena (640×480 na tela do celular); clique duplo por toque, sensibilidade do giro/pinça e o teclado no iOS precisam de aparelho.
+- **Próximo passo:** roteiro da [evidência](evidence/07-web/2026-12-18-mobile.md#roteiro-para-aparelho-real) com o runtime real e os aparelhos; depois a fase 4 (resolução não 4:3 e escala de UI no runtime).

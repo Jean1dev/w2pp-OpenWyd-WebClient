@@ -18,6 +18,8 @@ func init() {
 	_ = mime.AddExtensionType(".data", "application/octet-stream")
 	_ = mime.AddExtensionType(".js", "text/javascript; charset=utf-8")
 	_ = mime.AddExtensionType(".mjs", "text/javascript; charset=utf-8")
+	_ = mime.AddExtensionType(".webmanifest", "application/manifest+json")
+	_ = mime.AddExtensionType(".svg", "image/svg+xml")
 }
 
 // staticHandler serves the built client from dir and, for paths absent there,

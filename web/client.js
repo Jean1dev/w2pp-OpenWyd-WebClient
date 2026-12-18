@@ -183,6 +183,7 @@ function probe() {
       humanHp: call("_wyd_field_myhuman_hp"), humanMaxHp: call("_wyd_field_myhuman_max_hp")
     },
     textInputActive: call("_wyd_text_input_active"),
+    touch: WydDevice.mobile ? { ...WydTouch.evidence, ...WydMobileHud.evidence } : null,
     webgl2: call("_wyd_d3d9_is_webgl2"),
     glErrorTotal: call("_wyd_d3d9_gl_error_total"),
     settings: WydSettings.snapshot()
@@ -190,13 +191,15 @@ function probe() {
 }
 window.clientProbe = probe;
 
-function logicalPoint(event) {
+// Ponto da tela → pixel lógico do canvas. Mouse e toque usam esta mesma
+// conversão, então valem para o canvas ampliado ou reduzido.
+function logicalPoint(clientX, clientY) {
   const rect = canvas.getBoundingClientRect();
   const scaleX = rect.width > 0 ? canvas.width / rect.width : 1;
   const scaleY = rect.height > 0 ? canvas.height / rect.height : 1;
   const clamp = (v, max) => Math.min(max, Math.max(0, Math.round(v)));
-  return { x: clamp((event.clientX - rect.left) * scaleX, canvas.width - 1),
-           y: clamp((event.clientY - rect.top) * scaleY, canvas.height - 1) };
+  return { x: clamp((clientX - rect.left) * scaleX, canvas.width - 1),
+           y: clamp((clientY - rect.top) * scaleY, canvas.height - 1) };
 }
 
 function mouseFlags(event) {
@@ -210,7 +213,7 @@ function mouseFlags(event) {
 }
 
 function sendMouse(msg, event, wheelDelta = 0) {
-  const p = logicalPoint(event);
+  const p = logicalPoint(event.clientX, event.clientY);
   call("_wyd_mouse_event", msg >>> 0, mouseFlags(event), p.x | 0, p.y | 0, wheelDelta | 0);
 }
 
@@ -258,6 +261,27 @@ function wireInput() {
     if (!code) return;
     e.preventDefault();
     call("_wyd_key_event", WM.KEYUP, code >>> 0, 0);
+  });
+  if (WydDevice.mobile) wireTouch();
+}
+
+// Layout mobile (ADR 021): o toque vira as mesmas mensagens de mouse e o HUD
+// envia as mesmas teclas. O mouse acima continua valendo (toque não gera
+// eventos de mouse: WydTouch cancela os de compatibilidade).
+function wireTouch() {
+  WydMobileHud.attach({
+    call,
+    canvas,
+    toggleFullscreen: () => WydSettings.toggleFullscreen(),
+    toggleChat: () => WydChat.toggle(),
+    chatEnabled: () => WydChat.enabled,
+    settings: WydSettings.panelElement()
+  });
+  WydTouch.attach({
+    canvas,
+    point: logicalPoint,
+    send: (msg, flags, x, y, wheel) => call("_wyd_mouse_event", msg >>> 0, flags >>> 0, x | 0, y | 0, wheel | 0),
+    onTap: () => WydMobileHud.onCanvasTap()
   });
 }
 
@@ -311,6 +335,7 @@ async function start() {
     throw new Error("config.json inválido");
   }
   clientEvidence.config = { channel: cfg.channel, wsUrl: cfg.wsUrl, clientVersion: cfg.clientVersion };
+  clientEvidence.device = WydDevice.snapshot();
   // O chat não depende do runtime: conecta enquanto o jogo ainda baixa.
   clientEvidence.chat = WydChat.evidence;
   WydChat.start(cfg.chat);
@@ -385,6 +410,10 @@ async function start() {
               }
               clientEvidence.probe = probe();
               identityEl.textContent = describe(clientEvidence.probe);
+              if (WydDevice.mobile) {
+                WydMobileHud.update({ inField: clientEvidence.probe.field.hasMyHuman === 1,
+                  textActive: clientEvidence.probe.textInputActive, chatEnabled: WydChat.enabled });
+              }
             }
             requestAnimationFrame(frame);
           } catch (error) {
