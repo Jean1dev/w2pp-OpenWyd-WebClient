@@ -12,12 +12,12 @@ Decisões do usuário (18/12/2026): só paisagem, com aviso para girar em retrat
 
 1. **O toque não cria ação nova.** Cada gesto vira a mesma sequência de mensagens que o jogador faria com mouse ou teclado (`_wyd_mouse_event`/`_wyd_key_event`); o runtime e o servidor decidem o resultado como no desktop. Nenhum opcode, nenhuma mudança no dialeto ou no servidor.
 2. **Detecção por capacidade, não por user-agent** (`web/device.js`): `?ui=mobile|desktop` → preferência salva (`wyd.layout.v1`) → `(pointer: coarse) and (hover: none)` com menor lado da tela ≤ 600 px. Notebook com tela de toque continua desktop. O layout é decidido no carregamento; trocar recarrega, como a resolução.
-3. **Layout** (`web/mobile.css`, só sob `:root[data-ui="mobile"]`): palco na tela inteira com áreas seguras, escala sempre "ajustar" (sem gravar sobre a preferência do desktop), resolução padrão 640×480 sem preferência salva, chat em gaveta, configurações na barra do topo, aviso de girar em retrato (o runtime e a rede continuam). Tela cheia pelo HUD; no Android tenta `screen.orientation.lock("landscape")`. Manifest mínimo (`display: fullscreen`, `orientation: landscape`) com ícone próprio (`web/icon.svg`, o emblema da tela de carregamento).
+3. **Layout** (`web/mobile.css`, só sob `:root[data-ui="mobile"]`): palco na tela inteira com áreas seguras, escala sempre "ajustar" (sem gravar sobre a preferência do desktop), resolução padrão 640×480 sem preferência salva, sem o chat da página (decisão do usuário, 18/12/2026: no celular fica só o chat interno do jogo, aberto com Enter/↵; o painel do ADR 018 fica escondido e `WydChat.start` nem abre a conexão `/chat/ws`), configurações na barra do topo, aviso de girar em retrato (o runtime e a rede continuam). Tela cheia pelo HUD; no Android tenta `screen.orientation.lock("landscape")`. Manifest mínimo (`display: fullscreen`, `orientation: landscape`) com ícone próprio (`web/icon.svg`, o emblema da tela de carregamento).
 4. **Gestos** (`web/touch.js`, Pointer Events, só `pointerType` touch/pen):
 
 | Gesto | Mensagens |
 |---|---|
-| toque curto | `MOUSEMOVE`, `LBUTTONDOWN`, `LBUTTONUP` no ponto |
+| toque curto | `MOUSEMOVE`, `LBUTTONDOWN` e, após ≥ 2 quadros e 60 ms, `LBUTTONUP` no ponto (o runtime lê o botão por nível, uma vez por quadro; ver [ADR 022](022-runtime-viewport.md), item 5) |
 | arrastar (> 8 px) | `LBUTTONDOWN` no início, `MOUSEMOVE` com `MK_LBUTTON`, `LBUTTONUP` |
 | toque longo (450 ms parado) | `RBUTTONDOWN` … `RBUTTONUP` |
 | pinça | `MOUSEWHEEL` ±120 a cada 40 px (afastar = +120, como rolar para cima) |
@@ -42,7 +42,7 @@ Decisões do usuário (18/12/2026): só paisagem, com aviso para girar em retrat
 | ↵ | Enter (13) | `OnKeyReturn` (`:17630`) |
 | Esc | Esc (27) | `OnCharEvent` |
 
-   Janelas e barra só aparecem no Field (`_wyd_field_has_my_human`); Esc, Enter, teclado, chat, tela cheia e configurações valem em todas as cenas. F1–F4 (páginas do inventário, `OnKeyDownEvent`) não entraram: o inventário já tem botões de página (patch 0022).
+   Janelas e barra só aparecem no Field (`_wyd_field_has_my_human`); Esc, Enter, teclado, tela cheia e configurações valem em todas as cenas. F1–F4 (páginas do inventário, `OnKeyDownEvent`) não entraram: o inventário já tem botões de página (patch 0022).
 
 6. **Teclado virtual:** um `<input>` invisível (1 px, opacidade 0) recebe o foco dentro do gesto do usuário — toque no canvas ou botão Enter/⌨ — quando `_wyd_text_input_active()` é 1; sem gesto o iOS não abre o teclado. `beforeinput` vira `CHAR` (Latin-1, mesma regra do desktop), Backspace e Enter viram teclas. O campo fica sempre na sentinela de dois espaços: **nada do que foi digitado (inclusive senha e PIN) fica no `value`, no DOM ou em log**; `autocomplete`, `autocapitalize`, `autocorrect` e `spellcheck` desligados. Quando o jogo fecha o campo, o teclado fecha. No iOS o palco sobe metade da altura escondida pelo teclado (`visualViewport`).
 

@@ -114,6 +114,14 @@ for (const deviceName of ['Pixel 7', 'iPhone 14']) {
   const landscape = { width: d.viewport.height, height: d.viewport.width };
   const context = await browser.newContext({ ...d, viewport: landscape, screen: { width: landscape.width, height: landscape.height } });
   const page = await context.newPage();
+  // Registra cada WebSocket aberto pela página (o chat da página usa /chat/ws).
+  await page.addInitScript(() => {
+    const Native = window.WebSocket;
+    window.__sockets = [];
+    window.WebSocket = function (url, ...rest) { window.__sockets.push(String(url)); return new Native(url, ...rest); };
+    window.WebSocket.prototype = Native.prototype;
+    Object.assign(window.WebSocket, { CONNECTING: 0, OPEN: 1, CLOSING: 2, CLOSED: 3 });
+  });
   const errors = [];
   page.on('pageerror', e => errors.push(String(e)));
   const cdp = await context.newCDPSession(page);
@@ -144,11 +152,15 @@ for (const deviceName of ['Pixel 7', 'iPhone 14']) {
   const mouse = () => page.evaluate(() => fake.mouse);
   const keys = () => page.evaluate(() => fake.keys);
 
-  // 2. Toque curto: MOVE, LDOWN, LUP no ponto lógico certo.
+  // 2. Toque curto: MOVE, LDOWN, LUP no ponto lógico certo. O runtime lê o botão
+  // uma vez por quadro: o LUP tem de esperar quadros, senão o clique se perde.
   await clear();
   let [sx, sy] = toScreen(box, boot, 320, 240);
   await t.tap(sx, sy);
-  await sleep(50);
+  const early = await mouse();
+  check(`${deviceName}: toque segura o botão até o próximo quadro`,
+    early.map(e => e[0]).join() === [WM.MOVE, WM.LDOWN].join(), JSON.stringify(early));
+  await sleep(250);
   let m = await mouse();
   check(`${deviceName}: toque → MOVE, LDOWN, LUP`, m.map(e => e[0]).join() === [WM.MOVE, WM.LDOWN, WM.LUP].join()
     && m.every(e => Math.abs(e[2] - 320) <= 1 && Math.abs(e[3] - 240) <= 1), JSON.stringify(m));
@@ -158,7 +170,7 @@ for (const deviceName of ['Pixel 7', 'iPhone 14']) {
   await clear();
   [sx, sy] = toScreen(box, boot, 40, 450);
   await t.tap(sx, sy);
-  await sleep(50);
+  await sleep(250);
   m = await mouse();
   check(`${deviceName}: toque no canto (40,450)`, m.length === 3 && Math.abs(m[1][2] - 40) <= 1 && Math.abs(m[1][3] - 450) <= 1, JSON.stringify(m[1]));
 
@@ -265,18 +277,15 @@ for (const deviceName of ['Pixel 7', 'iPhone 14']) {
   check(`${deviceName}: toque com campo ativo abre o teclado`, s === 'wyd-keyboard', String(s));
   await page.evaluate(() => { window.fakeText = false; document.getElementById('wyd-keyboard').blur(); });
 
-  // 9. Chat em gaveta: abre pelo HUD, fecha tocando fora.
-  const chatBtn = await page.locator('.wyd-hud-btn', { hasText: /^Chat$/ }).boundingBox();
-  await t.tap(chatBtn.x + chatBtn.width / 2, chatBtn.y + chatBtn.height / 2);
-  await sleep(300);
-  s = await page.evaluate(() => ({ open: document.getElementById('chat').dataset.open,
-    right: document.getElementById('chat').getBoundingClientRect().right <= innerWidth + 1 }));
-  check(`${deviceName}: chat abre em gaveta`, s.open === 'true' && s.right, JSON.stringify(s));
-  [sx, sy] = toScreen(box, boot, 100, 240);
-  await t.tap(sx, sy);
-  await sleep(300);
-  s = await page.evaluate(() => document.getElementById('chat').dataset.open);
-  check(`${deviceName}: toque fora fecha o chat`, s === 'false', s);
+  // 9. Sem o chat da página no celular: só o chat interno do jogo (Enter, ↵).
+  s = await page.evaluate(() => ({
+    button: [...document.querySelectorAll('.wyd-hud-btn')].some(b => /^Chat$/.test(b.textContent)),
+    panel: getComputedStyle(document.getElementById('chat')).display,
+    state: WydChat.evidence.state,
+    sockets: (window.__sockets || []).filter(u => /chat/i.test(u)).length
+  }));
+  check(`${deviceName}: sem chat da página (só o do jogo)`, !s.button && s.panel === 'none'
+    && s.state === 'mobile' && s.sockets === 0, JSON.stringify(s));
 
   // 10. Retrato: aviso de girar, runtime continua.
   await page.setViewportSize({ width: landscape.height, height: landscape.width });
@@ -319,12 +328,23 @@ for (const deviceName of ['Pixel 7', 'iPhone 14']) {
   console.log('\n# desktop');
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const page = await context.newPage();
+  // Registra cada WebSocket aberto pela página (o chat da página usa /chat/ws).
+  await page.addInitScript(() => {
+    const Native = window.WebSocket;
+    window.__sockets = [];
+    window.WebSocket = function (url, ...rest) { window.__sockets.push(String(url)); return new Native(url, ...rest); };
+    window.WebSocket.prototype = Native.prototype;
+    Object.assign(window.WebSocket, { CONNECTING: 0, OPEN: 1, CLOSING: 2, CLOSED: 3 });
+  });
   await page.goto(base);
   await ready(page);
   const s = await page.evaluate(() => ({ ui: document.documentElement.dataset.ui ?? null, boot: fake.bootCanvas,
     hud: !!document.getElementById('wyd-hud'), rotate: getComputedStyle(document.getElementById('wyd-rotate')).display,
     kb: !!document.getElementById('wyd-keyboard') }));
   check('desktop: layout inalterado', s.ui === null && s.boot.join('x') === '800x600' && !s.hud && !s.kb && s.rotate === 'none', JSON.stringify(s));
+  const c = await page.evaluate(() => ({ hidden: document.getElementById('chat').hidden,
+    sockets: (window.__sockets || []).filter(u => /chat/i.test(u)).length }));
+  check('desktop: chat da página continua', !c.hidden && c.sockets >= 1, JSON.stringify(c));
   await context.close();
 }
 

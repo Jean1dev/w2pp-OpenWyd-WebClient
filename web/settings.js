@@ -23,11 +23,19 @@ window.WydSettings = (() => {
   // (pixels nítidos); fit: o maior tamanho que cabe, mantendo a proporção.
   const SCALES = [["off", "Original (1:1)"], ["integer", "Múltiplo inteiro (nítido)"], ["fit", "Ajustar à janela"]];
   const GUTTER = 16;
+  // Experimental (?view=wide, ADR 022): modo Optimized do runtime upstream, que
+  // aceita proporção livre e ancora a UI original nas bordas. Altura lógica
+  // 480 no celular (as janelas de 600 px com UI a 80% cabem) e 600 no desktop.
+  // Desligado por padrão: o visual clássico continua sendo o legado 4:3.
+  const WIDE = new URLSearchParams(location.search).get("view") === "wide";
+  const WIDE_HEIGHT = MOBILE ? 480 : 600;
+  const WIDE_UI_PERCENT = MOBILE ? 80 : 100;
 
   let canvas = null;
   let call = () => null;
   let inField = () => false;
   let booted = false;
+  let wideActive = false;
   let prefs = load();
 
   function load() {
@@ -130,9 +138,18 @@ window.WydSettings = (() => {
   }
 
   // Antes do boot: o runtime adota o tamanho do canvas como resolução.
+  // Largura lógica do modo largo: a proporção da tela em paisagem, mesmo que a
+  // página abra em retrato. Fica fixa até recarregar; ao girar, o CSS ajusta.
+  function wideSize() {
+    const long = Math.max(window.innerWidth, window.innerHeight);
+    const short = Math.max(1, Math.min(window.innerWidth, window.innerHeight));
+    const aspect = Math.min(2.4, Math.max(4 / 3, MOBILE ? long / short : window.innerWidth / Math.max(1, window.innerHeight)));
+    return { width: 2 * Math.round(WIDE_HEIGHT * aspect / 2), height: WIDE_HEIGHT };
+  }
+
   function applyBeforeBoot(target) {
     canvas = target;
-    const { width, height } = size(prefs.resolution);
+    const { width, height } = WIDE ? wideSize() : size(prefs.resolution);
     canvas.width = width;
     canvas.height = height;
     layout();
@@ -175,6 +192,11 @@ window.WydSettings = (() => {
   function beforeBoot(options) {
     call = options.call;
     inField = options.inField ?? (() => false);
+    if (WIDE) {
+      // Antes do boot: NewApp lê o viewport do modo Optimized no lugar do canvas.
+      wideActive = call("_wyd_configure_optimized_view", 1, 0, canvas.width, canvas.height,
+        canvas.width, canvas.height, WIDE_UI_PERCENT, 100) === 1;
+    }
     sendLevels();
   }
 
@@ -186,6 +208,8 @@ window.WydSettings = (() => {
   function snapshot() {
     return {
       resolution: canvas ? `${canvas.width}x${canvas.height}` : null,
+      view: WIDE ? { requested: "wide", active: wideActive, optimized: call("_wyd_optimized_view_enabled"),
+        uiScalePercent: call("_wyd_optimized_ui_scale_percent") } : "classic",
       fit: prefs.scale === "fit",
       scale: prefs.scale,
       displayScale: effectiveScale(),
@@ -343,6 +367,8 @@ window.WydSettings = (() => {
       displayTitle, resRow, confirm, scaleRow, layoutRow, fullscreen, displayNote);
     // No celular o tamanho é sempre "ajustar à tela".
     scaleRow.hidden = MOBILE;
+    // No modo largo a resolução vem da proporção da tela (wideSize).
+    resRow.hidden = WIDE;
     details.append(summary, panel);
 
     for (const [kind, row] of [["music", music], ["effects", effects]]) {

@@ -3,7 +3,10 @@
 // inventa ação: cada gesto vira uma sequência que o jogador também faria com
 // o mouse, e o runtime decide o que ela significa.
 //
-//   toque curto        MOUSEMOVE, LBUTTONDOWN, LBUTTONUP no ponto tocado
+//   toque curto        MOUSEMOVE, LBUTTONDOWN e, após ≥ 2 quadros, LBUTTONUP.
+//                      O runtime lê o botão por nível, uma vez por quadro
+//                      (EventTranslator::ReadInputEventData, rgbButtons[0]):
+//                      descer e subir no mesmo instante não gera clique.
 //   arrastar (1 dedo)  LBUTTONDOWN no início, MOUSEMOVE com MK_LBUTTON, LBUTTONUP
 //   toque longo        RBUTTONDOWN … RBUTTONUP (usar item, menus)
 //   pinça              MOUSEWHEEL ±120 (zoom da câmera)
@@ -20,7 +23,9 @@ window.WydTouch = (() => {
     dragSlop: 8,        // px na tela antes de um toque virar arrasto
     longPressMs: 450,   // segurar parado vira botão direito
     twoFingerSlop: 12,  // px antes de decidir entre pinça e giro
-    pinchStep: 40       // px de variação da distância por passo da roda
+    pinchStep: 40,      // px de variação da distância por passo da roda
+    tapFrames: 2,       // quadros (rAF) com o botão pressionado no toque curto
+    tapMinMs: 60        // e pelo menos este tempo, como um clique de mouse
   };
 
   let canvas = null;
@@ -31,11 +36,37 @@ window.WydTouch = (() => {
   let one = null;               // gesto de um dedo
   let two = null;               // gesto de dois dedos
   let blocked = false;          // depois de 2 dedos, ignora até soltar todos
+  let tapUp = null;             // LBUTTONUP adiado do último toque curto
   const evidence = { taps: 0, drags: 0, longPresses: 0, pinchSteps: 0, rotates: 0, cancels: 0 };
 
   function mouse(msg, flags, clientX, clientY, wheel = 0) {
     const p = point(clientX, clientY);
     send(msg, flags, p.x, p.y, wheel);
+  }
+
+  // Solta o botão do toque curto agora (novo gesto, aba escondida) ou quando o
+  // runtime já viu o botão pressionado em pelo menos TUNING.tapFrames quadros.
+  function flushTapUp() {
+    if (!tapUp) return;
+    const { x, y } = tapUp;
+    if (tapUp.raf) cancelAnimationFrame(tapUp.raf);
+    if (tapUp.timer) clearTimeout(tapUp.timer);
+    tapUp = null;
+    mouse(WM.LBUTTONUP, 0, x, y);
+  }
+
+  function scheduleTapUp(x, y) {
+    const pending = { x, y, frames: 0, elapsed: false, raf: 0, timer: 0 };
+    const done = () => { if (tapUp === pending && pending.elapsed && pending.frames >= TUNING.tapFrames) flushTapUp(); };
+    const tick = () => {
+      if (tapUp !== pending) return;
+      pending.frames++;
+      pending.raf = pending.frames < TUNING.tapFrames ? requestAnimationFrame(tick) : 0;
+      done();
+    };
+    pending.raf = requestAnimationFrame(tick);
+    pending.timer = setTimeout(() => { pending.timer = 0; pending.elapsed = true; done(); }, TUNING.tapMinMs);
+    tapUp = pending;
   }
 
   function centroid() {
@@ -67,6 +98,7 @@ window.WydTouch = (() => {
     e.preventDefault();
     canvas.setPointerCapture?.(e.pointerId);
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    flushTapUp();
     if (blocked) return;
 
     if (pointers.size === 1) {
@@ -168,7 +200,7 @@ window.WydTouch = (() => {
         clearLongPress();
         evidence.taps++;
         mouse(WM.LBUTTONDOWN, MK.LBUTTON, one.x0, one.y0);
-        mouse(WM.LBUTTONUP, 0, one.x0, one.y0);
+        scheduleTapUp(one.x0, one.y0);
         one = null;
         // Ainda dentro do gesto: o iOS só abre o teclado a partir daqui.
         onTap();
@@ -186,6 +218,7 @@ window.WydTouch = (() => {
   // Aba escondida ou foco perdido no meio do gesto: nada fica pressionado.
   function reset() {
     const last = [...pointers.values()][0] ?? { x: one?.x0 ?? 0, y: one?.y0 ?? 0 };
+    flushTapUp();
     releaseOne(last.x, last.y);
     releaseTwo();
     pointers.clear();

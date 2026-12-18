@@ -147,50 +147,29 @@ window.WydChat = (() => {
     evidence.sent++;
     input.value = "";
     showNote(canSend ? "" : ERRORS.readonly);
-    // Celular: a gaveta fecha ao enviar e o teclado some com ela.
-    if (window.WydDevice?.mobile) setOpen(false);
   });
-
-  // Layout mobile (mobile.css): o painel é uma gaveta sobre o jogo.
-  function setOpen(open) {
-    if (root.hidden) return;
-    root.dataset.open = String(open);
-    if (open) {
-      log.scrollTop = log.scrollHeight;
-    } else {
-      input.blur();
-      canvas?.focus({ preventScroll: true });
-    }
-  }
-  if (window.WydDevice?.mobile) {
-    root.dataset.open = "false";
-    // Tocar fora da gaveta fecha; o toque segue para o jogo normalmente.
-    document.addEventListener("pointerdown", event => {
-      if (root.dataset.open === "true" && !root.contains(event.target)
-        && !event.target.closest?.("[data-chat-toggle]")) setOpen(false);
-    }, true);
-  }
 
   // Esc volta ao jogo. As teclas do jogo são lidas só no canvas, então digitar
   // aqui não move o personagem.
   input.addEventListener("keydown", event => {
     if (event.key === "Escape") {
       event.preventDefault();
-      if (window.WydDevice?.mobile) setOpen(false);
       canvas?.focus({ preventScroll: true });
     }
   });
 
   return {
     evidence,
-    get enabled() { return started; },
-    get open() { return root.dataset.open === "true"; },
-    toggle() { setOpen(root.dataset.open !== "true"); },
-    setOpen,
     // Chamado por client.js com o "chat" de /config.json; gateway antigo ou chat
     // desligado deixam o painel escondido.
     start(enabled) {
       if (started || enabled !== true) return;
+      // Layout mobile (ADR 021): só o chat interno do jogo. O painel fica
+      // escondido e nem a conexão do chat da página é aberta.
+      if (window.WydDevice?.mobile) {
+        evidence.state = "mobile";
+        return;
+      }
       started = true;
       root.hidden = false;
       // O ajuste do canvas à janela depende da largura que sobra ao lado do chat.

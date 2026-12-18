@@ -209,14 +209,10 @@ window.WydMobileHud = (() => {
     const top = group("wyd-hud-top", "Página");
     const full = button({ label: "⛶", title: "Tela cheia" }, () => options.toggleFullscreen?.());
     const kb = button({ label: "⌨", title: "Teclado" }, () => openKeyboard());
-    const chat = button({ label: "Chat", title: "Chat dos jogadores" }, () => options.toggleChat?.());
-    chat.hidden = !options.chatEnabled?.();
-    // A gaveta fecha com toque fora dela; este botão não conta como "fora".
-    chat.dataset.chatToggle = "";
     const collapse = button({ label: "‹›", title: "Mostrar ou esconder os botões" }, () => {
       root.classList.toggle("wyd-hud-collapsed");
     });
-    top.append(full, kb, chat, collapse);
+    top.append(full, kb, collapse);
     if (options.settings) top.append(options.settings);
 
     const left = group("wyd-hud-left", "Janelas");
@@ -238,7 +234,7 @@ window.WydMobileHud = (() => {
 
     root.append(top, left, right, system);
     document.body.append(root);
-    ui = { root, chat, full, left, right };
+    ui = { root, full, left, right };
   }
 
   function attach(options) {
@@ -266,7 +262,6 @@ window.WydMobileHud = (() => {
       inFieldNow = field;
       root.classList.toggle("wyd-hud-field", field);
     }
-    if (state.chatEnabled !== undefined) ui.chat.hidden = !state.chatEnabled;
     // O jogo fechou o campo (Enter enviou, Esc): fecha o teclado também.
     if (document.activeElement === keyboard && state.textActive === 0) closeKeyboard();
   }

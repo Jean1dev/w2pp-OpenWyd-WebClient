@@ -273,8 +273,6 @@ function wireTouch() {
     call,
     canvas,
     toggleFullscreen: () => WydSettings.toggleFullscreen(),
-    toggleChat: () => WydChat.toggle(),
-    chatEnabled: () => WydChat.enabled,
     settings: WydSettings.panelElement()
   });
   WydTouch.attach({
@@ -412,7 +410,7 @@ async function start() {
               identityEl.textContent = describe(clientEvidence.probe);
               if (WydDevice.mobile) {
                 WydMobileHud.update({ inField: clientEvidence.probe.field.hasMyHuman === 1,
-                  textActive: clientEvidence.probe.textInputActive, chatEnabled: WydChat.enabled });
+                  textActive: clientEvidence.probe.textInputActive });
               }
             }
             requestAnimationFrame(frame);
