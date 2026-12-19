@@ -35,6 +35,7 @@ Atualização: 02/10/2026. O cliente web, via gateway próprio, faz no tm-server
    - operador: o `Config.bin` do dataset traz música 0, então o jogador entra sem música; decidir se a página define um padrão;
    - leitura do pacote do IndexedDB: um contador de tempo ficaria parado (a leitura bloqueia a página); em seu lugar, um aviso fixo de espera, verificado com o pacote real em Chromium e Firefox ([evidência](evidence/07-web/2026-10-06-real-package.md#revisão-de-06102026-noite-aviso-na-leitura-do-cache));
    - operador, no domínio público: primeiro acesso e reabertura pelo portal.
+   - 7.3 mobile ([ADR 021](decisions/021-mobile-input.md)): camada web pronta e testada com runtime falso em emulação; falta runtime real, duas sessões e aparelhos reais (Android/Chrome e iPhone/Safari). Fase 4 ([ADR 022](decisions/022-runtime-viewport.md)) concluída: o modo Optimized do runtime dá widescreen sem patch C++ e está disponível como `?view=wide`; a UI não cresce além de 100%; o toque curto foi corrigido (segurava o botão por zero quadros). Falta comparar os dois modos no aparelho real.
 6. Servidor ([ADR 019](decisions/019-duplicate-login-and-whisper.md)):
    - sussurro (nome de quem envia, espaço contra o corte do `&String[1]`, `/r`): [PR #374](https://github.com/Jean1dev/w2pp-OpenWYD/pull/374), `patches/server/0008`;
    - login duplicado como o original (derruba e salva a sessão antiga; a nova recebe `0x011D`/`0x011C` e tenta de novo): [PR #375](https://github.com/Jean1dev/w2pp-OpenWYD/pull/375), `patches/server/0009`;
@@ -1274,3 +1275,38 @@ Estados permitidos: Pendente, Em andamento, Bloqueada (motivo específico), Vali
   - a rota 0 da lista do cliente é `(2112,2051)`, mas o servidor leva o warp 0 para Defensor de Almas `(2372,2099)`;
   - o servidor ignora o Parm2, então o `AirMove_End` (Parm2 2) pode gerar um segundo teleporte 9,5 s depois. Isso não foi medido.
 - **Próximo passo:** deploy e testar a viagem pelo portal.
+
+### 18/12/2026 — etapa 7.3: layout mobile e controles por toque
+
+- **Pedido do usuário:** a página aberta no celular é injogável; detectar o dispositivo e trocar para um visual e controles possíveis no celular, como base da futura versão mobile. Decisões: só paisagem, primeira entrega só na camada web, detecção automática com escolha manual, testes em Android e iPhone reais.
+- **Decisão:** [ADR 021](decisions/021-mobile-input.md). Toque e HUD geram só as mesmas mensagens de mouse e teclado do desktop; nada no runtime, dialeto ou servidor.
+- **Confirmado em fonte:** giro da câmera pelo botão do meio (`EventTranslator.cpp:300`, índice 2 no shim) e a tabela de teclas do HUD (`TMFieldScene.cpp`, handlers de `OnCharEvent`).
+- **Arquivos:** novos `web/device.js`, `web/touch.js`, `web/mobile-hud.js`, `web/mobile.css`, `web/manifest.webmanifest`, `web/icon.svg`, `tools/verify_mobile_ui.mjs`, ADR 021 e [evidência](evidence/07-web/2026-12-18-mobile.md); alterados `web/client.html`, `web/client.js` (conversão de coordenadas única e ligação do toque), `web/settings.js` (opção Layout, escala e resolução do mobile, tela cheia com trava de paisagem), `web/chat.js` (gaveta), `gateway/internal/relay/static.go` (MIME), `package.json` (`mobile:ui`), `docs/ACCEPTANCE.md`.
+- **Comandos e resultados:** `npm run mobile:ui` 69/69 (Pixel 7 e iPhone 14 emulados no Chromium, runtime falso, toques por CDP); `npm run settings:ui` 52/52; `npm run loading:ui` 66/66; `npm run chat:ui` 50/50 (registrado antes como 69/69 por engano; corrigido na fase 4); `go test ./internal/relay/` ok.
+- **Não executado:** runtime real, duas sessões e relogin; WebKit; nenhum aparelho real. Mobile **não** é declarado suportado.
+- **Limitações:** a UI original continua pequena (640×480 na tela do celular); clique duplo por toque, sensibilidade do giro/pinça e o teclado no iOS precisam de aparelho.
+- **Próximo passo:** roteiro da [evidência](evidence/07-web/2026-12-18-mobile.md#roteiro-para-aparelho-real) com o runtime real e os aparelhos; depois a fase 4 (resolução não 4:3 e escala de UI no runtime).
+
+### 18/12/2026 — etapa 7.3, fase 4: resolução fora de 4:3 e escala da UI no runtime
+
+- **Pedido do usuário:** começar a fase 4 (investigação do runtime) do plano mobile.
+- **Decisão:** [ADR 022](decisions/022-runtime-viewport.md). Sem patch C++; modo largo experimental por `?view=wide`; padrão continua o legado 4:3.
+- **Confirmado em fonte:** o modo `Optimized` do upstream (`OpenWydOptimized.cpp`) já está no nosso runtime e exportado; limita a UI a 80–100%; o mouse chega por um DirectInput de nível lido uma vez por quadro (`WydSetMouseButtonLocked`, `ReadInputEventData`).
+- **Confirmado em execução** (runtime real, cena offline, sem servidor; [evidência](evidence/07-web/2026-12-18-runtime-viewport.md)):
+  - legado fora de 4:3 estica a UI; Optimized ancora o HUD e as janelas em 1040×480 e 1300×600; em 844×390 lógicos as janelas não cabem, em 480 de altura cabem;
+  - cliques, ponteiro e chão funcionam no Optimized;
+  - **defeito do PR #50:** o toque curto mandava `LBUTTONDOWN` e `LBUTTONUP` juntos e o clique se perdia; corrigido para soltar após 2 quadros e 60 ms, provado antes/depois com o runtime real;
+  - divergências do Optimized: HP/MP cortados ("320/ 32C"); fundo da seleção de servidor trocado pela cena 3D.
+- **Arquivos:** `web/touch.js`, `web/settings.js` (`?view=wide`), `tools/verify_mobile_ui.mjs`, novo `tools/probe_runtime_viewport.mjs`, ADR 022, [evidência](evidence/07-web/2026-12-18-runtime-viewport.md), ADR 021 (linha do toque curto).
+- **Comandos e resultados:** `node tools/probe_runtime_viewport.mjs <site> <saída>` (casos na evidência); `npm run mobile:ui` 71/71; `npm run settings:ui` 52/52; `npm run loading:ui` 66/66; `npm run chat:ui` 50/50.
+- **Não executado:** servidor real, duas sessões e relogin; aparelhos reais e WebKit; desempenho do Optimized no celular (SwiftShader roda a 2–4 quadros/s).
+- **Hipótese:** com quadros lentos, o temporizador do toque longo pode disparar antes do `pointerup` de um toque curto; observar no aparelho real.
+- **Próximo passo:** roteiro em aparelho real com `client.html` e `client.html?view=wide`; se aprovado, modo largo como padrão no mobile e patch só para o campo de HP/MP.
+
+### 18/12/2026 — etapa 7.3: sem chat da página no celular
+
+- **Pedido do usuário:** na versão mobile não haverá o chat da página (ADR 018); só o chat interno do jogo.
+- **Mudança:** removidos a gaveta e o botão "Chat" do HUD; no layout mobile, `WydChat.start` não mostra o painel nem abre `/chat/ws`, e `mobile.css` esconde `.wyd-chat`. O chat do jogo continua pelo Enter (botão ↵, que abre o teclado). O desktop não muda. `web/chat.js` voltou à versão anterior ao PR #50 mais esse desvio.
+- **Arquivos:** `web/chat.js`, `web/mobile-hud.js`, `web/client.js`, `web/mobile.css`, `tools/verify_mobile_ui.mjs`, ADR 021 e a [evidência mobile](evidence/07-web/2026-12-18-mobile.md).
+- **Comandos e resultados:** `npm run mobile:ui` 70/70 (novo: sem botão, painel `display: none`, nenhum WebSocket de chat no celular; no desktop o painel aparece e a conexão é aberta); `npm run chat:ui` 50/50; `npm run settings:ui` 52/52; `npm run loading:ui` 66/66.
+- **Não executado:** chat do jogo pelo teclado virtual com o runtime real e servidor; aparelhos reais.

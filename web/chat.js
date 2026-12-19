@@ -164,6 +164,12 @@ window.WydChat = (() => {
     // desligado deixam o painel escondido.
     start(enabled) {
       if (started || enabled !== true) return;
+      // Layout mobile (ADR 021): só o chat interno do jogo. O painel fica
+      // escondido e nem a conexão do chat da página é aberta.
+      if (window.WydDevice?.mobile) {
+        evidence.state = "mobile";
+        return;
+      }
       started = true;
       root.hidden = false;
       // O ajuste do canvas à janela depende da largura que sobra ao lado do chat.

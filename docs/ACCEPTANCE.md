@@ -19,7 +19,7 @@ Para cada cenário guardar: preparação, ações, resultado esperado, observado
 
 - Comparar câmera/coordenadas idênticas: terreno, personagens, equipamentos, animações, UI, fontes, água, efeitos e áudio. Distinguir defeito de renderização de dado ausente.
 - Medir cold/warm start, bytes baixados, memória, frame time p50/p95 e estabilidade em cenário reproduzível. Definir orçamento com hardware, resolução e navegador antes de otimizar.
-- Matriz mínima desktop: Chromium e Firefox; testar Safari quando houver ambiente e indicar se não testado. Mobile é um marco adicional, não condição implícita do primeiro build.
+- Matriz mínima desktop: Chromium e Firefox; testar Safari quando houver ambiente e indicar se não testado. Mobile é um marco adicional, não condição implícita do primeiro build. O layout mobile (ADR 021) só é declarado suportado nos aparelhos testados com runtime real, identificados por modelo, sistema e navegador; emulação e runtime falso não bastam.
 - Sem senhas em persistência do navegador/logs, proxy TCP aberto ou mutação de regras no gateway.
 - CI executa apenas comandos reais; não exige assets privados indisponíveis no runner para fingir uma aprovação.
 - Deploy documentado com HTTPS/WSS, cache versionado e rollback. Reconexão transparente só é entregue depois de comprovar ausência de replay duplicado de ações.
