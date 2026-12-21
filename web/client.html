@@ -5,9 +5,11 @@
 <meta name="theme-color" content="#15171b">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<link rel="manifest" href="manifest.webmanifest">
+<!-- Sem use-credentials o manifest é pedido sem o cookie do gate e recebe 401. -->
+<link rel="manifest" href="manifest.webmanifest" crossorigin="use-credentials">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="icon.svg">
+<!-- O iOS não aceita SVG aqui; PNG gerado de icon.svg. -->
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <!-- connect-src 'self' covers the same-origin ws(s):// gateway endpoint (CSP3). -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; img-src 'self' blob:; media-src 'self' blob:; style-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>WYD</title>

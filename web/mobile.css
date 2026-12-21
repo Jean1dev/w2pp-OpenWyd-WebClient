@@ -112,3 +112,20 @@
 
 /* Tela de carregamento: o cartão cabe na altura de um celular deitado. */
 :root[data-ui="mobile"] .wyd-loader-card { max-height: 100dvh; overflow-y: auto; }
+
+/* Ajuda de tela cheia onde o navegador não tem a API (iPhone). */
+.wyd-help {
+  box-sizing: border-box; width: min(620px, calc(100vw - 32px)); max-height: calc(100dvh - 16px); overflow-y: auto;
+  padding: 10px 20px 12px; border: 1px solid #8f6f2c; border-radius: 10px; text-align: left; background: #15171b; color: #efe6d2;
+  font: 15px/1.4 system-ui, sans-serif;
+}
+.wyd-help::backdrop { background: rgba(0, 0, 0, .7); }
+.wyd-help h2 { margin: 0 0 6px; font: 600 18px Georgia, "Times New Roman", serif; color: #e2bf68; }
+.wyd-help p { margin: 0 0 8px; }
+.wyd-help ol { margin: 0 0 8px; padding-left: 22px; }
+.wyd-help li { margin: 2px 0; }
+.wyd-help .wyd-help-note { font-size: 13px; color: #a8a08e; }
+.wyd-help button {
+  display: block; width: 100%; min-height: 44px; font: 600 16px system-ui, sans-serif; color: #1c160a;
+  background: #e2bf68; border: 0; border-radius: 8px;
+}

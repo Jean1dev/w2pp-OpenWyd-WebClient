@@ -31,6 +31,11 @@ window.WydSettings = (() => {
   const WIDE_HEIGHT = MOBILE ? 480 : 600;
   const WIDE_UI_PERCENT = MOBILE ? 80 : 100;
 
+  // Aberto pelo ícone da Tela de Início (web app), sem a barra do navegador.
+  // Lido no carregamento: depois, "fullscreen" também casa com a API de tela cheia.
+  const INSTALLED = MOBILE && (navigator.standalone === true
+    || matchMedia("(display-mode: standalone), (display-mode: fullscreen)").matches);
+
   let canvas = null;
   let call = () => null;
   let inField = () => false;
@@ -168,7 +173,52 @@ window.WydSettings = (() => {
     canvas?.focus({ preventScroll: true });
   }
 
+  // O iPhone só dá tela cheia a vídeos, em qualquer navegador (todos usam
+  // WebKit). O caminho é abrir pela Tela de Início: explica em vez de não
+  // fazer nada.
+  function showFullscreenHelp() {
+    let help = document.getElementById("wyd-fullscreen-help");
+    if (!help) {
+      help = document.createElement("dialog");
+      help.id = "wyd-fullscreen-help";
+      help.className = "wyd-help";
+      const title = document.createElement("h2");
+      title.id = "wyd-fullscreen-help-title";
+      title.textContent = "Jogar em tela cheia";
+      help.setAttribute("aria-labelledby", title.id);
+      const why = document.createElement("p");
+      why.textContent = "Este navegador não permite tela cheia pelo botão. Abra o jogo pela Tela de Início:";
+      const steps = document.createElement("ol");
+      // navigator.standalone só existe no iOS.
+      const texts = "standalone" in navigator
+        ? ["Toque em Compartilhar (quadrado com a seta para cima).",
+           "Escolha “Adicionar à Tela de Início”. Se aparecer “Abrir como App”, deixe ligado.",
+           "Abra o WYD pelo novo ícone."]
+        : ["Abra o menu do navegador.", "Escolha “Adicionar à tela inicial” ou “Instalar”.", "Abra o WYD pelo novo ícone."];
+      for (const text of texts) {
+        const li = document.createElement("li");
+        li.textContent = text;
+        steps.append(li);
+      }
+      const note = document.createElement("p");
+      note.className = "wyd-help-note";
+      note.textContent = "Na primeira vez pelo ícone, pode ser preciso entrar de novo e baixar outra vez os dados do jogo. Prefira o Wi-Fi.";
+      const close = document.createElement("button");
+      close.type = "button";
+      close.textContent = "Entendi";
+      close.addEventListener("click", () => help.close());
+      help.addEventListener("close", () => canvas?.focus({ preventScroll: true }));
+      help.append(title, why, steps, note, close);
+      document.body.append(help);
+    }
+    if (!help.open) help.showModal();
+  }
+
   async function toggleFullscreen() {
+    if (!fullscreenSupported()) {
+      if (MOBILE && !INSTALLED) showFullscreenHelp();
+      return;
+    }
     try {
       if (fullscreenElement()) {
         await (document.exitFullscreen ?? document.webkitExitFullscreen).call(document);
@@ -215,6 +265,8 @@ window.WydSettings = (() => {
       displayScale: effectiveScale(),
       displayed: canvas ? [canvas.offsetWidth, canvas.offsetHeight] : null,
       fullscreen: !!fullscreenElement(),
+      fullscreenSupported: fullscreenSupported(),
+      installed: INSTALLED,
       layout: window.WydDevice?.snapshot() ?? null,
       effects: call("_wyd_audio_get_level", 0),
       music: call("_wyd_audio_get_level", 1),
@@ -462,9 +514,13 @@ window.WydSettings = (() => {
     ui.scale.value = prefs.scale;
     if (ui.confirm.hidden) ui.layoutSel.value = window.WydDevice?.preference ?? "auto";
     const full = !!fullscreenElement();
-    ui.fullscreen.textContent = full ? "Sair da tela cheia" : "Tela cheia";
-    ui.fullscreen.disabled = !fullscreenSupported();
-    ui.displayNote.textContent = !fullscreenSupported()
+    const helpOnly = MOBILE && !fullscreenSupported();
+    ui.fullscreen.textContent = full ? "Sair da tela cheia" : helpOnly ? "Como jogar em tela cheia" : "Tela cheia";
+    ui.fullscreen.disabled = !fullscreenSupported() && !helpOnly;
+    ui.fullscreen.hidden = INSTALLED;
+    ui.displayNote.textContent = INSTALLED || helpOnly
+      ? ""
+      : !fullscreenSupported()
       ? "Este navegador não permite tela cheia nesta página."
       : MOBILE
         ? ""
@@ -479,5 +535,5 @@ window.WydSettings = (() => {
     return ui.details;
   }
 
-  return { applyBeforeBoot, beforeBoot, afterBoot, snapshot, toggleFullscreen, panelElement, layout };
+  return { applyBeforeBoot, beforeBoot, afterBoot, snapshot, toggleFullscreen, panelElement, layout, installed: INSTALLED };
 })();

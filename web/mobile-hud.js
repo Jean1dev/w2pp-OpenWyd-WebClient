@@ -208,6 +208,8 @@ window.WydMobileHud = (() => {
 
     const top = group("wyd-hud-top", "Página");
     const full = button({ label: "⛶", title: "Tela cheia" }, () => options.toggleFullscreen?.());
+    // Aberto pela Tela de Início: já não há barra do navegador para esconder.
+    full.hidden = options.installed === true;
     const kb = button({ label: "⌨", title: "Teclado" }, () => openKeyboard());
     const collapse = button({ label: "‹›", title: "Mostrar ou esconder os botões" }, () => {
       root.classList.toggle("wyd-hud-collapsed");

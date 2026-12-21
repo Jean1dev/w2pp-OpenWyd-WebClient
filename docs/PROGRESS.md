@@ -1310,3 +1310,15 @@ Estados permitidos: Pendente, Em andamento, Bloqueada (motivo específico), Vali
 - **Arquivos:** `web/chat.js`, `web/mobile-hud.js`, `web/client.js`, `web/mobile.css`, `tools/verify_mobile_ui.mjs`, ADR 021 e a [evidência mobile](evidence/07-web/2026-12-18-mobile.md).
 - **Comandos e resultados:** `npm run mobile:ui` 70/70 (novo: sem botão, painel `display: none`, nenhum WebSocket de chat no celular; no desktop o painel aparece e a conexão é aberta); `npm run chat:ui` 50/50; `npm run settings:ui` 52/52; `npm run loading:ui` 66/66.
 - **Não executado:** chat do jogo pelo teclado virtual com o runtime real e servidor; aparelhos reais.
+
+### 21/12/2026 — etapa 7.3: botão de tela cheia no iPhone
+
+- **Relato do usuário (aparelho real, iOS, Safari e Chrome):** o botão de tela cheia não faz nada; o painel diz que o navegador não permite.
+- **Causa (confirmado em fonte):** sem a API de tela cheia, `toggleFullscreen` falhava dentro de um `catch` vazio. O iOS não oferece a API para páginas.
+- **Correção:** o botão do HUD e o do painel abrem uma ajuda com o caminho "Adicionar à Tela de Início"; pelo ícone, os botões somem ([ADR 021](decisions/021-mobile-input.md)).
+- **Defeitos vizinhos corrigidos:** a linha "Tamanho" aparecia no celular (o `display: grid` anulava o `hidden`); o manifest era pedido sem cookie e o gate do portal responde 401 (confirmado em fonte, não medido em produção); o `apple-touch-icon` era SVG, trocado por PNG gerado de `icon.svg`.
+- **Arquivos:** `web/settings.js`, `web/settings.css`, `web/mobile-hud.js`, `web/mobile.css`, `web/client.js`, `web/client.html`, novo `web/apple-touch-icon.png`, `tools/verify_mobile_ui.mjs`, ADR 021.
+- **Comandos e resultados:** `npm run mobile:ui` 82/82; `settings:ui`, `loading:ui` e `chat:ui`: a parte Chromium passou (26, 33 e 24 verificações) e a parte Firefox não rodou, por falta do navegador no ambiente; `go test ./internal/relay/` ok. O Chromium usado foi o do ambiente, não o fixado pelo Playwright 1.54.2.
+- **Não executado:** instalação pela Tela de Início em iPhone real; runtime real e servidor. A ausência da API foi simulada no teste.
+- **Hipótese:** pelo ícone, o iOS pode pedir novo login no portal e baixar os dados de novo; observar também se a volta do portal continua dentro do app.
+- **Próximo passo:** testar pelo ícone no iPhone; decidir o modo largo como padrão no celular e o joystick.

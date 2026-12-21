@@ -273,6 +273,7 @@ function wireTouch() {
     call,
     canvas,
     toggleFullscreen: () => WydSettings.toggleFullscreen(),
+    installed: WydSettings.installed,
     settings: WydSettings.panelElement()
   });
   WydTouch.attach({

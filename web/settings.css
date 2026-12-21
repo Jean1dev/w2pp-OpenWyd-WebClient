@@ -7,6 +7,7 @@
 .wyd-settings-panel { position: absolute; right: 0; width: min(320px, calc(100vw - 32px)); box-sizing: border-box;
   padding: 8px 14px 14px; border: 1px solid #3a3f48; border-radius: 4px 0 4px 4px; background: #1c1f24; }
 .wyd-settings-group { margin: 10px 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: #9fd3ff; }
+.wyd-settings [hidden] { display: none !important; }
 .wyd-settings-row { display: grid; grid-template-columns: 72px 1fr 40px auto; align-items: center; gap: 8px; margin: 6px 0; }
 .wyd-settings-row input[type=range] { min-width: 0; width: 100%; margin: 0; }
 .wyd-settings-row select { grid-column: 2 / -1; }

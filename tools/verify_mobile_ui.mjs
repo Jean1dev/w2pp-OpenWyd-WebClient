@@ -312,6 +312,44 @@ for (const deviceName of ['Pixel 7', 'iPhone 14']) {
   check(`${deviceName}: preferência salva "desktop"`, s.ui === null && s.src === 'saved' && s.sel === 'desktop', JSON.stringify(s));
   await page.evaluate(() => localStorage.removeItem('wyd.layout.v1'));
 
+  // 12. Sem API de tela cheia (iPhone): o botão explica a Tela de Início. Pelo
+  // ícone, o botão some. API e navigator.standalone são simulados.
+  for (const installed of [false, true]) {
+    const ios = await context.newPage();
+    ios.on('pageerror', e => errors.push(String(e)));
+    await ios.addInitScript(on => {
+      Object.defineProperty(Document.prototype, 'fullscreenEnabled', { get: () => false });
+      Object.defineProperty(Document.prototype, 'webkitFullscreenEnabled', { get: () => false });
+      Object.defineProperty(Navigator.prototype, 'standalone', { get: () => on, configurable: true });
+    }, installed);
+    await ios.goto(base);
+    await ready(ios);
+    const full = ios.locator('.wyd-hud-btn[aria-label="Tela cheia"]');
+    if (installed) {
+      s = await ios.evaluate(() => ({ snap: WydSettings.snapshot().installed, panel: document.getElementById('wyd-fullscreen').hidden }));
+      check(`${deviceName}: pela Tela de Início, sem botão de tela cheia`, s.snap && s.panel && !(await full.isVisible()), JSON.stringify(s));
+    } else {
+      await full.tap();
+      const help = ios.locator('#wyd-fullscreen-help');
+      const hb = await help.boundingBox();
+      check(`${deviceName}: sem API, o botão do HUD abre a ajuda`, await help.isVisible()
+        && /Tela de Início/.test(await help.textContent()) && hb.y >= 0 && hb.y + hb.height <= landscape.height, JSON.stringify(hb));
+      if (process.env.MOBILE_SHOT) await ios.screenshot({ path: `${process.env.MOBILE_SHOT}-help-${deviceName.replace(/\s/g, '')}.png` });
+      // Safari deitado com a barra de abas: sobram uns 285 px de altura.
+      await ios.setViewportSize({ width: 750, height: 285 });
+      const eb = await help.locator('button').boundingBox();
+      check(`${deviceName}: "Entendi" visível com 285 px de altura`, eb.y >= 0 && eb.y + eb.height <= 285, JSON.stringify(eb));
+      if (process.env.MOBILE_SHOT) await ios.screenshot({ path: `${process.env.MOBILE_SHOT}-help285-${deviceName.replace(/\s/g, '')}.png` });
+      await help.locator('button').tap();
+      check(`${deviceName}: "Entendi" fecha a ajuda`, !(await help.isVisible()));
+      await ios.locator('.wyd-settings > summary').tap();
+      check(`${deviceName}: painel sem a linha Tamanho`, !(await ios.locator('#wyd-scale').isVisible()));
+      await ios.locator('#wyd-fullscreen').tap();
+      check(`${deviceName}: botão do painel abre a ajuda`, await help.isVisible());
+    }
+    await ios.close();
+  }
+
   check(`${deviceName}: sem erros de página`, errors.length === 0, errors.join(' | '));
   if (process.env.MOBILE_SHOT) {
     await page.goto(base);
@@ -323,7 +361,7 @@ for (const deviceName of ['Pixel 7', 'iPhone 14']) {
   await context.close();
 }
 
-// 12. Desktop continua desktop (sem toque, ponteiro fino).
+// 13. Desktop continua desktop (sem toque, ponteiro fino).
 {
   console.log('\n# desktop');
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
