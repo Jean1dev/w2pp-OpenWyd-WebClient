@@ -25,6 +25,8 @@
   background: #000; touch-action: none;
   transform: translateY(var(--wyd-kb-shift, 0px)); transition: transform .15s ease-out;
 }
+/* Tela larga: até a borda. */
+:root[data-ui="mobile"] .wyd-stage.wyd-edge { padding: 0; }
 :root[data-ui="mobile"] canvas { margin: 0; max-width: none; touch-action: none; }
 
 /* Só o chat interno do jogo no celular (ADR 021): o painel da página não aparece. */
@@ -54,7 +56,7 @@
 .wyd-hud-group {
   position: absolute; display: flex; gap: 6px; pointer-events: none;
 }
-.wyd-hud-group > *, .wyd-hud-skills > *, .wyd-hud-quick > * { pointer-events: auto; }
+.wyd-hud-group > :not(.wyd-hud-windows) { pointer-events: auto; }
 .wyd-hud-btn {
   min-width: 44px; min-height: 44px; padding: 0 6px; box-sizing: border-box;
   font: 600 13px system-ui, sans-serif; color: #f1e6c8; text-shadow: 0 1px 2px #000;
@@ -65,37 +67,89 @@
 .wyd-hud-btn[hidden] { display: none; }
 
 .wyd-hud-top {
-  top: calc(env(safe-area-inset-top) + 4px); left: 50%; transform: translateX(-50%); align-items: flex-start;
+  /* No centro, ou logo depois das barras (150 px) quando a tela é estreita. */
+  top: calc(env(safe-area-inset-top) + 4px); left: max(50%, env(safe-area-inset-left) + 397px);
+  transform: translateX(-50%); align-items: flex-start;
 }
 .wyd-hud-top .wyd-hud-btn { min-height: 36px; min-width: 40px; border-radius: 8px; }
-/* Colunas estreitas nas faixas pretas ao lado do canvas 4:3 (o jogo fica
-   livre no meio): janelas e sistema à esquerda, barra de skills à direita. */
-.wyd-hud-left {
-  left: calc(env(safe-area-inset-left) + 6px); top: calc(env(safe-area-inset-top) + 6px); flex-direction: column;
-}
-.wyd-hud-left .wyd-hud-btn { min-width: 52px; font-size: 12px; }
-.wyd-hud-right {
-  right: calc(env(safe-area-inset-right) + 6px); bottom: calc(env(safe-area-inset-bottom) + 6px);
-  flex-direction: column; align-items: flex-end;
-}
-.wyd-hud-skills, .wyd-hud-quick { display: grid; grid-template-columns: repeat(2, 44px); gap: 6px; }
-.wyd-hud-system {
-  left: calc(env(safe-area-inset-left) + 6px); bottom: calc(env(safe-area-inset-bottom) + 6px); flex-direction: column;
-}
-.wyd-hud-system .wyd-hud-btn { min-width: 52px; }
-/* Tela baixa: botões menores para tudo caber na altura. */
-@media (max-height: 400px) {
-  .wyd-hud-group { gap: 4px; }
-  .wyd-hud-skills, .wyd-hud-quick { grid-template-columns: repeat(2, 40px); gap: 4px; }
-  .wyd-hud-btn { min-width: 40px; min-height: 40px; }
-  .wyd-hud-left .wyd-hud-btn, .wyd-hud-system .wyd-hud-btn { min-width: 48px; }
-}
+.wyd-hud-windows { display: flex; gap: 6px; pointer-events: none; }
+.wyd-hud-windows > * { pointer-events: auto; }
+.wyd-hud-btn svg { display: block; width: 22px; height: 22px; margin: auto; }
+.wyd-hud-btn svg path { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.wyd-hud-btn.wyd-hud-miss { border-color: #d9533f; background: rgba(140, 40, 28, .7); }
 
-/* Fora do Field (login, seleção) só os botões de sistema e do topo. */
-.wyd-hud:not(.wyd-hud-field) .wyd-hud-left,
-.wyd-hud:not(.wyd-hud-field) .wyd-hud-right { display: none; }
-.wyd-hud.wyd-hud-collapsed .wyd-hud-left,
-.wyd-hud.wyd-hud-collapsed .wyd-hud-right { display: none; }
+/* HP, MP e EXP no lugar do painel original. Não recebe toque. */
+.wyd-vitals {
+  position: absolute; left: calc(env(safe-area-inset-left) + 8px); top: calc(env(safe-area-inset-top) + 4px);
+  width: 150px; display: none; flex-direction: column; gap: 3px; pointer-events: none;
+  font: 600 11px/1 system-ui, sans-serif; color: #f6eed8; text-shadow: 0 1px 2px #000, 0 0 2px #000;
+}
+.wyd-hud-field .wyd-vitals-ready { display: flex; }
+.wyd-vitals-head { display: flex; gap: 6px; height: 13px; align-items: center; }
+.wyd-vitals-head b { color: var(--gold); white-space: nowrap; }
+.wyd-vitals-head span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wyd-bar {
+  position: relative; height: 15px; overflow: hidden; display: flex; align-items: center; justify-content: space-between;
+  padding: 0 5px; box-sizing: border-box; background: rgba(12, 10, 8, .7); border: 1px solid rgba(226, 191, 104, .45); border-radius: 4px;
+}
+.wyd-bar[hidden] { display: none; }
+.wyd-bar i { position: absolute; inset: 0; transform-origin: 0 50%; transform: scaleX(0); }
+.wyd-bar em, .wyd-bar span { position: relative; font-style: normal; }
+.wyd-bar em { font-size: 9px; opacity: .85; }
+.wyd-bar-hp i { background: linear-gradient(#d8493a, #93231a); }
+.wyd-bar-mp i { background: linear-gradient(#3f7fd6, #1f4a93); }
+.wyd-bar-exp i { background: linear-gradient(#b98f35, #7d5c1c); }
+.wyd-bar-mount i { background: linear-gradient(#5b9a4a, #33632a); }
+.wyd-bar-exp, .wyd-bar-mount { height: 12px; font-size: 9px; }
+.wyd-bar-low { animation: wyd-low 1s ease-in-out infinite; }
+@keyframes wyd-low { 50% { border-color: #ff6a55; box-shadow: 0 0 6px 1px rgba(255, 80, 60, .8); } }
+@media (prefers-reduced-motion: reduce) { .wyd-bar-low { animation: none; border-color: #ff6a55; } }
+
+/* Ações: tudo medido a partir do canto. O ataque tem centro em (54, 54); as
+   poções ficam num arco de raio 71 e as skills num de raio 128. */
+.wyd-hud-right {
+  right: env(safe-area-inset-right); bottom: env(safe-area-inset-bottom); width: 262px; height: 212px;
+}
+.wyd-hud-right > .wyd-hud-btn { position: absolute; border-radius: 50%; padding: 0; }
+.wyd-hud-right > .wyd-hud-attack { right: 17px; bottom: 17px; width: 74px; height: 74px; background: rgba(110, 48, 20, .7); }
+.wyd-hud-attack svg { width: 38px; height: 38px; }
+.wyd-hud-right > .wyd-hud-quick { width: 42px; height: 42px; min-width: 0; min-height: 0; background: rgba(24, 48, 66, .65); }
+.wyd-arc-q0 { right: 103px; bottom: 23px; }
+.wyd-arc-q1 { right: 83px; bottom: 83px; }
+.wyd-arc-q2 { right: 23px; bottom: 103px; }
+.wyd-hud-right > .wyd-hud-skill { width: 46px; height: 46px; }
+.wyd-arc-s0 { right: 159px; bottom: 31px; }
+.wyd-arc-s1 { right: 149px; bottom: 80px; }
+.wyd-arc-s2 { right: 122px; bottom: 122px; }
+.wyd-arc-s3 { right: 80px; bottom: 149px; }
+.wyd-arc-s4 { right: 31px; bottom: 159px; }
+.wyd-hud-right:not(.wyd-hud-set2) > [data-set="2"], .wyd-hud-right.wyd-hud-set2 > [data-set="1"] { display: none; }
+.wyd-hud-right > .wyd-hud-swap, .wyd-hud-right > .wyd-hud-page {
+  right: 213px; width: 42px; height: 42px; min-width: 0; min-height: 0; border-radius: 10px; font-size: 12px;
+}
+.wyd-hud-right > .wyd-hud-swap { bottom: 58px; }
+.wyd-hud-right > .wyd-hud-page { bottom: 10px; }
+
+/* Direcional: base fixa, o botão acompanha o polegar. */
+.wyd-stick {
+  position: absolute; left: calc(env(safe-area-inset-left) + 14px); bottom: calc(env(safe-area-inset-bottom) + 12px);
+  width: 124px; height: 124px; box-sizing: border-box; border: 1px solid rgba(226, 191, 104, .45); border-radius: 50%;
+  background: rgba(20, 18, 12, .35); display: flex; align-items: center; justify-content: center;
+  pointer-events: auto; touch-action: none;
+}
+.wyd-stick-knob {
+  width: 52px; height: 52px; box-sizing: border-box; border: 1px solid rgba(226, 191, 104, .8); border-radius: 50%;
+  background: rgba(179, 140, 60, .5); pointer-events: none;
+}
+.wyd-stick.wyd-hud-pressed { background: rgba(20, 18, 12, .5); }
+.wyd-hud-system {
+  left: calc(env(safe-area-inset-left) + 14px); bottom: calc(env(safe-area-inset-bottom) + 142px);
+}
+.wyd-hud-system .wyd-hud-btn { min-height: 36px; border-radius: 8px; }
+
+/* Fora do Field (login, seleção) só os botões de sistema e os da página. */
+.wyd-hud:not(.wyd-hud-field) :is(.wyd-hud-windows, .wyd-hud-right, .wyd-stick),
+.wyd-hud.wyd-hud-collapsed :is(.wyd-hud-windows, .wyd-hud-right, .wyd-stick) { display: none; }
 
 /* Painel de configurações dentro da barra do topo. */
 :root[data-ui="mobile"] .wyd-settings { position: relative; top: auto; right: auto; z-index: auto; }
@@ -112,3 +166,20 @@
 
 /* Tela de carregamento: o cartão cabe na altura de um celular deitado. */
 :root[data-ui="mobile"] .wyd-loader-card { max-height: 100dvh; overflow-y: auto; }
+
+/* Ajuda de tela cheia onde o navegador não tem a API (iPhone). */
+.wyd-help {
+  box-sizing: border-box; width: min(620px, calc(100vw - 32px)); max-height: calc(100dvh - 16px); overflow-y: auto;
+  padding: 10px 20px 12px; border: 1px solid #8f6f2c; border-radius: 10px; text-align: left; background: #15171b; color: #efe6d2;
+  font: 15px/1.4 system-ui, sans-serif;
+}
+.wyd-help::backdrop { background: rgba(0, 0, 0, .7); }
+.wyd-help h2 { margin: 0 0 6px; font: 600 18px Georgia, "Times New Roman", serif; color: #e2bf68; }
+.wyd-help p { margin: 0 0 8px; }
+.wyd-help ol { margin: 0 0 8px; padding-left: 22px; }
+.wyd-help li { margin: 2px 0; }
+.wyd-help .wyd-help-note { font-size: 13px; color: #a8a08e; }
+.wyd-help button {
+  display: block; width: 100%; min-height: 44px; font: 600 16px system-ui, sans-serif; color: #1c160a;
+  background: #e2bf68; border: 0; border-radius: 8px;
+}

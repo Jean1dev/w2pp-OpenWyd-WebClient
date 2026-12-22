@@ -32,6 +32,7 @@ window.WydTouch = (() => {
   let send = () => {};
   let point = () => ({ x: 0, y: 0 });
   let onTap = () => {};
+  let busy = () => false;      // o pad (pad.js) está usando o cursor
   const pointers = new Map();   // pointerId → {x, y} em coordenadas da tela
   let one = null;               // gesto de um dedo
   let two = null;               // gesto de dois dedos
@@ -96,6 +97,7 @@ window.WydTouch = (() => {
   function onDown(e) {
     if (e.pointerType === "mouse") return;
     e.preventDefault();
+    if (busy()) return;
     canvas.setPointerCapture?.(e.pointerId);
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     flushTapUp();
@@ -230,6 +232,7 @@ window.WydTouch = (() => {
     send = options.send;
     point = options.point;
     onTap = options.onTap ?? (() => {});
+    busy = options.busy ?? (() => false);
     canvas.addEventListener("pointerdown", onDown, { passive: false });
     canvas.addEventListener("pointermove", onMove, { passive: false });
     canvas.addEventListener("pointerup", onUp, { passive: false });
@@ -242,5 +245,5 @@ window.WydTouch = (() => {
     window.addEventListener("blur", reset);
   }
 
-  return { attach, evidence, TUNING };
+  return { attach, reset, evidence, TUNING };
 })();

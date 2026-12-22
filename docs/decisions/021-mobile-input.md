@@ -26,6 +26,8 @@ Decisões do usuário (18/12/2026): só paisagem, com aviso para girar em retrat
    **Confirmado em fonte** (OpenWyd `beb9f69`): a câmera gira com `button[2] || Alt+button[1]` em `EventTranslator.cpp:300`; no shim WASM, `button[2]` é o botão do meio (`WydDInputMouseEvent`, `kWydMButtonDown` → índice 2, `win32_emscripten_stubs.cpp`). O botão direito é usado em `SControl.cpp:373/2703` e no menu de grupo (`TMFieldScene.cpp:5513`).
    Pinça e giro são decididos pelo movimento dominante nos primeiros 12 px. O segundo dedo cancela o gesto de um dedo sem clique; aba escondida, `blur` ou `pointercancel` soltam o que estiver pressionado.
 
+   **Tela cheia no iPhone (revisão de 21/12/2026):** o iOS só dá a API de tela cheia a vídeos, e isso vale para Safari e Chrome (o Chrome do iOS usa WebKit). Sem a API, o botão ⛶ e o do painel abrem uma ajuda com o caminho "Adicionar à Tela de Início"; aberto pelo ícone (`navigator.standalone` ou `display-mode`), os dois botões somem. O manifest é pedido com `crossorigin="use-credentials"`, porque o gate do portal responde 401 sem cookie, e o `apple-touch-icon` é PNG.
+
 5. **HUD** (`web/mobile-hud.js`): botões que mandam `KEYDOWN`/`CHAR`/`KEYUP` com os mesmos códigos do teclado físico. Tabela **confirmada em fonte** (`TMFieldScene::OnCharEvent`, `TMFieldScene.cpp:5726` e handlers):
 
 | Botão | Tecla | Handler |

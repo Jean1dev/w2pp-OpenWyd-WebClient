@@ -23,13 +23,19 @@ window.WydSettings = (() => {
   // (pixels nítidos); fit: o maior tamanho que cabe, mantendo a proporção.
   const SCALES = [["off", "Original (1:1)"], ["integer", "Múltiplo inteiro (nítido)"], ["fit", "Ajustar à janela"]];
   const GUTTER = 16;
-  // Experimental (?view=wide, ADR 022): modo Optimized do runtime upstream, que
-  // aceita proporção livre e ancora a UI original nas bordas. Altura lógica
-  // 480 no celular (as janelas de 600 px com UI a 80% cabem) e 600 no desktop.
-  // Desligado por padrão: o visual clássico continua sendo o legado 4:3.
-  const WIDE = new URLSearchParams(location.search).get("view") === "wide";
+  // Tela larga (ADR 022 e 023): modo Optimized do runtime upstream, que aceita
+  // proporção livre e ancora a UI original nas bordas. Altura lógica 480 no
+  // celular (as janelas de 600 px com UI a 80% cabem) e 600 no desktop. Padrão
+  // no celular; no desktop só com ?view=wide. ?view= vale mais que a preferência.
+  const VIEWS = [["wide", "Larga (tela toda)"], ["classic", "Clássica (4:3)"]];
+  const VIEW_QUERY = new URLSearchParams(location.search).get("view");
   const WIDE_HEIGHT = MOBILE ? 480 : 600;
   const WIDE_UI_PERCENT = MOBILE ? 80 : 100;
+
+  // Aberto pelo ícone da Tela de Início (web app), sem a barra do navegador.
+  // Lido no carregamento: depois, "fullscreen" também casa com a API de tela cheia.
+  const INSTALLED = MOBILE && (navigator.standalone === true
+    || matchMedia("(display-mode: standalone), (display-mode: fullscreen)").matches);
 
   let canvas = null;
   let call = () => null;
@@ -37,6 +43,8 @@ window.WydSettings = (() => {
   let booted = false;
   let wideActive = false;
   let prefs = load();
+  const VIEW = VIEWS.some(([v]) => v === VIEW_QUERY) ? VIEW_QUERY : MOBILE ? prefs.view : "classic";
+  const WIDE = VIEW === "wide";
 
   function load() {
     let saved = null;
@@ -52,6 +60,7 @@ window.WydSettings = (() => {
       : null;
     return {
       audio,
+      view: saved?.view === "classic" ? "classic" : "wide",
       resolution: RESOLUTIONS.includes(saved?.resolution) ? saved.resolution
         : MOBILE ? MOBILE_RESOLUTION : DEFAULT_RESOLUTION,
       // Antes havia só o booleano "fit" (ampliar mantendo proporção).
@@ -115,6 +124,9 @@ window.WydSettings = (() => {
     const stage = canvas.closest(".wyd-stage");
     if (MOBILE && stage) {
       // O palco é a tela inteira menos as áreas seguras (mobile.css).
+      // Tela larga: o mundo vai até a borda, atrás do entalhe; o HUD da página
+      // é que respeita a área segura.
+      stage.classList.toggle("wyd-edge", canvas.width / canvas.height > 1.5);
       const st = getComputedStyle(stage);
       const w = stage.clientWidth - parseFloat(st.paddingLeft) - parseFloat(st.paddingRight);
       const h = stage.clientHeight - parseFloat(st.paddingTop) - parseFloat(st.paddingBottom);
@@ -143,7 +155,7 @@ window.WydSettings = (() => {
   function wideSize() {
     const long = Math.max(window.innerWidth, window.innerHeight);
     const short = Math.max(1, Math.min(window.innerWidth, window.innerHeight));
-    const aspect = Math.min(2.4, Math.max(4 / 3, MOBILE ? long / short : window.innerWidth / Math.max(1, window.innerHeight)));
+    const aspect = Math.min(MOBILE ? 3.2 : 2.4, Math.max(4 / 3, MOBILE ? long / short : window.innerWidth / Math.max(1, window.innerHeight)));
     return { width: 2 * Math.round(WIDE_HEIGHT * aspect / 2), height: WIDE_HEIGHT };
   }
 
@@ -168,7 +180,52 @@ window.WydSettings = (() => {
     canvas?.focus({ preventScroll: true });
   }
 
+  // O iPhone só dá tela cheia a vídeos, em qualquer navegador (todos usam
+  // WebKit). O caminho é abrir pela Tela de Início: explica em vez de não
+  // fazer nada.
+  function showFullscreenHelp() {
+    let help = document.getElementById("wyd-fullscreen-help");
+    if (!help) {
+      help = document.createElement("dialog");
+      help.id = "wyd-fullscreen-help";
+      help.className = "wyd-help";
+      const title = document.createElement("h2");
+      title.id = "wyd-fullscreen-help-title";
+      title.textContent = "Jogar em tela cheia";
+      help.setAttribute("aria-labelledby", title.id);
+      const why = document.createElement("p");
+      why.textContent = "Este navegador não permite tela cheia pelo botão. Abra o jogo pela Tela de Início:";
+      const steps = document.createElement("ol");
+      // navigator.standalone só existe no iOS.
+      const texts = "standalone" in navigator
+        ? ["Toque em Compartilhar (quadrado com a seta para cima).",
+           "Escolha “Adicionar à Tela de Início”. Se aparecer “Abrir como App”, deixe ligado.",
+           "Abra o WYD pelo novo ícone."]
+        : ["Abra o menu do navegador.", "Escolha “Adicionar à tela inicial” ou “Instalar”.", "Abra o WYD pelo novo ícone."];
+      for (const text of texts) {
+        const li = document.createElement("li");
+        li.textContent = text;
+        steps.append(li);
+      }
+      const note = document.createElement("p");
+      note.className = "wyd-help-note";
+      note.textContent = "Na primeira vez pelo ícone, pode ser preciso entrar de novo e baixar outra vez os dados do jogo. Prefira o Wi-Fi.";
+      const close = document.createElement("button");
+      close.type = "button";
+      close.textContent = "Entendi";
+      close.addEventListener("click", () => help.close());
+      help.addEventListener("close", () => canvas?.focus({ preventScroll: true }));
+      help.append(title, why, steps, note, close);
+      document.body.append(help);
+    }
+    if (!help.open) help.showModal();
+  }
+
   async function toggleFullscreen() {
+    if (!fullscreenSupported()) {
+      if (MOBILE && !INSTALLED) showFullscreenHelp();
+      return;
+    }
     try {
       if (fullscreenElement()) {
         await (document.exitFullscreen ?? document.webkitExitFullscreen).call(document);
@@ -196,6 +253,13 @@ window.WydSettings = (() => {
       // Antes do boot: NewApp lê o viewport do modo Optimized no lugar do canvas.
       wideActive = call("_wyd_configure_optimized_view", 1, 0, canvas.width, canvas.height,
         canvas.width, canvas.height, WIDE_UI_PERCENT, 100) === 1;
+      if (!wideActive) {
+        // Runtime sem o modo largo: 4:3, em vez de esticar a UI legada.
+        const { width, height } = size(prefs.resolution);
+        canvas.width = width;
+        canvas.height = height;
+        layout();
+      }
     }
     sendLevels();
   }
@@ -215,6 +279,8 @@ window.WydSettings = (() => {
       displayScale: effectiveScale(),
       displayed: canvas ? [canvas.offsetWidth, canvas.offsetHeight] : null,
       fullscreen: !!fullscreenElement(),
+      fullscreenSupported: fullscreenSupported(),
+      installed: INSTALLED,
       layout: window.WydDevice?.snapshot() ?? null,
       effects: call("_wyd_audio_get_level", 0),
       music: call("_wyd_audio_get_level", 1),
@@ -356,6 +422,23 @@ window.WydSettings = (() => {
     }
     layoutRow.append(layoutLabel, layoutSel);
 
+    const viewRow = document.createElement("div");
+    viewRow.className = "wyd-settings-row";
+    const viewLabel = document.createElement("label");
+    viewLabel.htmlFor = "wyd-view";
+    viewLabel.textContent = "Tela";
+    const viewSel = document.createElement("select");
+    viewSel.id = "wyd-view";
+    for (const [value, text] of VIEWS) {
+      const opt = document.createElement("option");
+      opt.value = value;
+      opt.textContent = text;
+      viewSel.append(opt);
+    }
+    viewSel.value = VIEW;
+    viewRow.append(viewLabel, viewSel);
+    viewRow.hidden = !MOBILE;
+
     const fullscreen = document.createElement("button");
     fullscreen.type = "button";
     fullscreen.id = "wyd-fullscreen";
@@ -364,7 +447,7 @@ window.WydSettings = (() => {
     displayNote.className = "wyd-settings-note";
 
     panel.append(soundTitle, music.row, effects.row, soundNote,
-      displayTitle, resRow, confirm, scaleRow, layoutRow, fullscreen, displayNote);
+      displayTitle, viewRow, resRow, confirm, scaleRow, layoutRow, fullscreen, displayNote);
     // No celular o tamanho é sempre "ajustar à tela".
     scaleRow.hidden = MOBILE;
     // No modo largo a resolução vem da proporção da tela (wideSize).
@@ -385,7 +468,18 @@ window.WydSettings = (() => {
         ? "O jogo será recarregado e você sairá do servidor."
         : "O jogo será recarregado.";
     };
+    viewSel.addEventListener("change", () => {
+      layoutSel.value = window.WydDevice?.preference ?? "auto";
+      resolution.value = canvas ? `${canvas.width}x${canvas.height}` : prefs.resolution;
+      if (viewSel.value === VIEW) {
+        confirm.hidden = true;
+        pending = null;
+        return;
+      }
+      askReload("view");
+    });
     layoutSel.addEventListener("change", () => {
+      viewSel.value = VIEW;
       if (layoutSel.value === (window.WydDevice?.preference ?? "auto")) {
         confirm.hidden = true;
         pending = null;
@@ -396,6 +490,7 @@ window.WydSettings = (() => {
     });
     resolution.addEventListener("change", () => {
       const current = canvas ? `${canvas.width}x${canvas.height}` : prefs.resolution;
+      viewSel.value = VIEW;
       layoutSel.value = window.WydDevice?.preference ?? "auto";
       pending = "resolution";
       confirm.hidden = resolution.value === current;
@@ -406,10 +501,19 @@ window.WydSettings = (() => {
     cancel.addEventListener("click", () => {
       resolution.value = canvas ? `${canvas.width}x${canvas.height}` : prefs.resolution;
       layoutSel.value = window.WydDevice?.preference ?? "auto";
+      viewSel.value = VIEW;
       confirm.hidden = true;
       pending = null;
     });
     apply.addEventListener("click", () => {
+      if (pending === "view") {
+        prefs.view = viewSel.value;
+        save();
+        const url = new URL(location.href);
+        url.searchParams.delete("view");
+        location.replace(url);
+        return;
+      }
       if (pending === "layout") {
         window.WydDevice?.setPreference(layoutSel.value);
         // Sem ?ui= forçado, para a preferência valer depois do recarregamento.
@@ -462,9 +566,13 @@ window.WydSettings = (() => {
     ui.scale.value = prefs.scale;
     if (ui.confirm.hidden) ui.layoutSel.value = window.WydDevice?.preference ?? "auto";
     const full = !!fullscreenElement();
-    ui.fullscreen.textContent = full ? "Sair da tela cheia" : "Tela cheia";
-    ui.fullscreen.disabled = !fullscreenSupported();
-    ui.displayNote.textContent = !fullscreenSupported()
+    const helpOnly = MOBILE && !fullscreenSupported();
+    ui.fullscreen.textContent = full ? "Sair da tela cheia" : helpOnly ? "Como jogar em tela cheia" : "Tela cheia";
+    ui.fullscreen.disabled = !fullscreenSupported() && !helpOnly;
+    ui.fullscreen.hidden = INSTALLED;
+    ui.displayNote.textContent = INSTALLED || helpOnly
+      ? ""
+      : !fullscreenSupported()
       ? "Este navegador não permite tela cheia nesta página."
       : MOBILE
         ? ""
@@ -479,5 +587,5 @@ window.WydSettings = (() => {
     return ui.details;
   }
 
-  return { applyBeforeBoot, beforeBoot, afterBoot, snapshot, toggleFullscreen, panelElement, layout };
+  return { applyBeforeBoot, beforeBoot, afterBoot, snapshot, toggleFullscreen, panelElement, layout, installed: INSTALLED };
 })();

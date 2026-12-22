@@ -48,6 +48,7 @@ Fonte: OpenWyd fixado em `beb9f69`, com os patches 0001–0033. Execução: runt
   - `_wyd_configure_optimized_view` é chamado depois de `onRuntimeInitialized` e antes de `_wyd_boot_client`. Assim `NewApp` já sobe com o viewport largo;
   - o seletor de resolução some nesse modo;
   - o `snapshot()` informa `view` (pedido, ativo, `optimized`, `uiScalePercent`).
+- **Revisto pelo [ADR 023](023-mobile-pad.md) em 22/12/2026: no celular o modo largo é o padrão, por decisão do dono, antes do roteiro em aparelho.** O texto abaixo é o original.
 - **O padrão continua sendo o legado 4:3.** O modo largo só vira padrão no mobile depois do roteiro em aparelho real com o servidor, e com o HP cortado e a seleção de servidor avaliados ou aceitos.
 
 ## Próximos passos
