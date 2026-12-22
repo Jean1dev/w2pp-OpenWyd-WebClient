@@ -1,0 +1,54 @@
+/* Formulário de login do layout mobile (web/login.js, ADR 026). Cobre o painel
+   original; as cores são as da tela de carregamento, sem imagens. */
+.wyd-login {
+  position: fixed; left: 0; right: 0; top: var(--wyd-login-top, 0px); height: var(--wyd-login-height, 100dvh); z-index: 15;
+  box-sizing: border-box; display: grid; overflow-y: auto; overscroll-behavior: contain;
+  padding: calc(env(safe-area-inset-top) + 48px) calc(env(safe-area-inset-right) + 16px)
+    calc(env(safe-area-inset-bottom) + 8px) calc(env(safe-area-inset-left) + 16px);
+  background: radial-gradient(ellipse at 50% 38%, #2b2417 0%, #17171a 52%, #0b0c0f 100%);
+  color: #efe6d2; font: 15px/1.35 system-ui, sans-serif;
+}
+.wyd-login[hidden] { display: none; }
+.wyd-login-form { width: min(560px, 100%); margin: auto; display: flex; flex-direction: column; gap: 10px; }
+.wyd-login h2 {
+  margin: 0; text-align: center; font: 600 20px/1.2 Georgia, "Times New Roman", serif; letter-spacing: .06em; color: var(--gold);
+}
+.wyd-login-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.wyd-login-field { min-width: 0; text-align: left; }
+.wyd-login-field > label { display: block; margin-bottom: 4px; font-size: 13px; font-weight: 600; color: #cfc4a8; }
+.wyd-login-input { position: relative; }
+/* 16px: abaixo disso o iOS dá zoom no campo. O body desliga a seleção, e no
+   Safari um campo sem seleção não aceita digitação. */
+.wyd-login-input input {
+  width: 100%; height: 48px; box-sizing: border-box; padding: 0 12px; font: 16px system-ui, sans-serif; color: #f6eed8;
+  background: #100e0a; border: 1px solid var(--gold-deep); border-radius: 8px; -webkit-user-select: text; user-select: text;
+}
+.wyd-login-input input#wyd-password { padding-right: 84px; }
+.wyd-login-input input:focus { outline: 2px solid var(--gold); outline-offset: 0; }
+.wyd-login-input input:read-only { opacity: .6; }
+.wyd-login button { font: 600 14px system-ui, sans-serif; color: #e2cf9c; background: none; border: 0; touch-action: manipulation; }
+.wyd-login button:focus-visible { outline: 2px solid #fff3cf; outline-offset: 1px; }
+.wyd-login .wyd-login-reveal { position: absolute; top: 2px; right: 2px; height: 44px; padding: 0 12px; }
+.wyd-login-message { margin: 0; min-height: 1.35em; text-align: center; color: #cfc4a8; }
+.wyd-login-message.wyd-login-error { color: #f2a48e; }
+.wyd-login-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: center; }
+.wyd-login-remember { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.wyd-login-remember input { width: 22px; height: 22px; margin: 0; accent-color: var(--gold); }
+.wyd-login .wyd-login-submit {
+  height: 48px; font-size: 17px; color: #1c160a; background: linear-gradient(#ecd08a, #b38c3c);
+  border: 1px solid #f3dca0; border-radius: 8px;
+}
+.wyd-login .wyd-login-submit:disabled { opacity: .6; }
+.wyd-login-links { display: flex; justify-content: center; gap: 12px; }
+.wyd-login-links button { min-height: 44px; padding: 0 12px; text-decoration: underline; text-underline-offset: 3px; }
+
+/* Teclado aberto: só os campos, o aviso e o botão. */
+.wyd-login-compact { padding-top: 6px; padding-bottom: 6px; }
+.wyd-login-compact .wyd-login-form { gap: 5px; }
+.wyd-login-compact h2 { display: none; }
+.wyd-login-compact .wyd-login-field > label { margin-bottom: 1px; }
+
+/* Os botões que digitam no jogo agiriam no painel escondido; com o teclado
+   aberto, a barra do topo ficaria sobre os campos. */
+:root[data-login] :is(.wyd-hud-system, .wyd-hud-game-only),
+:root[data-login-compact] .wyd-hud-top { display: none; }

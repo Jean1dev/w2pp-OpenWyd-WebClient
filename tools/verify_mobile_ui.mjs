@@ -91,6 +91,28 @@ const FAKE_RUNTIME = `
       return 1;
     },
   });
+  // Painel de login (TMSelectServerScene): a lista é pulada uma vez por cena, o
+  // envio mostra "Conectando" e a resposta chega depois, como aviso ou troca de cena.
+  if (window.fakeLogin) {
+    const L = window.login = { state: 7, scene: 'list', ready: true, box: 0, message: '', sent: [] };
+    Module.HEAPU8 = new Uint8Array(1024);
+    const latin1 = b => String.fromCharCode(...b.slice(0, b.indexOf(0)));
+    Object.assign(Module, {
+      _wyd_get_game_state: () => L.state,
+      _wyd_selectserver_auto: () => { if (L.state !== 7 || L.scene !== 'list') return 0; L.scene = 'panel'; return 1; },
+      _wyd_selectserver_login: () => {},
+      _wyd_scene_msgbox_message: () => L.box,
+      _wyd_scene_message_visible: () => L.message ? 1 : 0,
+      _wyd_scene_message_text: () => { Module.HEAPU8.set([...L.message].map(c => c.charCodeAt(0)).concat(0), 16); return 16; },
+      ccall: (name, ret, types, args) => {
+        if (L.scene !== 'panel' || !L.ready) return 0;
+        if (L.refuseNow) { L.message = L.refuseNow; return -1; }
+        L.sent.push(types[0] === 'array' ? args.map(latin1) : args);
+        L.message = 'Conectando ao servidor';
+        return 1;
+      }
+    });
+  }
   setTimeout(() => Module.onRuntimeInitialized(), 0);
 })();
 `;
@@ -98,7 +120,10 @@ const FAKE_RUNTIME = `
 const server = createServer((req, res) => {
   const path = new URL(req.url, 'http://x').pathname;
   const send = (type, body) => { res.writeHead(200, { 'content-type': type }); res.end(body); };
-  if (path === '/config.json') return send('application/json', JSON.stringify({ channel: 'fake', wsUrl: 'ws://127.0.0.1:1/x', clientVersion: 7662, chat: true }));
+  if (path === '/config.json') return send('application/json', JSON.stringify({ channel: 'fake', wsUrl: 'ws://127.0.0.1:1/x', clientVersion: 7662, chat: true,
+    portalLogin: `http://${req.headers.host}/portal` }));
+  if (path === '/portal') return send('text/html', 'portal');
+  if (path === '/auth/game-login' && /handoff=1/.test(req.headers.cookie ?? '')) return send('application/json', '{"account":"doportal","code":"abcdefghij"}');
   if (path === '/runtime.js') return send('text/javascript', FAKE_RUNTIME);
   if (path === '/openwyd_assets.js') return send('text/javascript', '');
   try {
@@ -162,8 +187,11 @@ function toScreen(box, boot, lx, ly) {
 }
 
 const browser = await chromium.launch({ headless: true });
+// Partes independentes, para rodar em paralelo: --part=controls|login|desktop.
+const part = process.argv.find(a => a.startsWith('--part='))?.slice(7);
+const phones = name => !part || part === name ? ['Pixel 7', 'iPhone 14'] : [];
 
-for (const deviceName of ['Pixel 7', 'iPhone 14']) {
+for (const deviceName of phones('controls')) {
   const d = devices[deviceName];
   console.log(`\n# ${deviceName} (emulação Chromium)`);
   const landscape = { width: d.viewport.height, height: d.viewport.width };
@@ -607,8 +635,150 @@ for (const deviceName of ['Pixel 7', 'iPhone 14']) {
   await context.close();
 }
 
+// 12b. Formulário de login (ADR 026).
+for (const deviceName of phones('login')) {
+  console.log(`\n# login — ${deviceName}`);
+  const d = devices[deviceName];
+  const view = { width: d.viewport.height, height: d.viewport.width };
+  const open = async ({ handoff = false, context = null } = {}) => {
+    context ??= await browser.newContext({ ...d, viewport: view, screen: view });
+    if (handoff) await context.addCookies([{ name: 'handoff', value: '1', url: base }]);
+    const page = await context.newPage();
+    page.setDefaultTimeout(5000);
+    page.errors = [];
+    page.on('pageerror', e => page.errors.push(String(e)));
+    await page.addInitScript(() => { window.fakeLogin = true; });
+    await page.goto(base);
+    await ready(page);
+    return { context, page };
+  };
+  const shown = page => page.locator('#wyd-login').isVisible();
+  const msg = page => page.locator('.wyd-login-message').textContent();
+  // waitForFunction usa eval, que o CSP da página bloqueia.
+  const until = async (page, fn) => {
+    for (let i = 0; i < 100; i++) {
+      if (await page.evaluate(fn)) return true;
+      await sleep(50);
+    }
+    return false;
+  };
+  const enter = async (page, a, p) => {
+    await page.fill('#wyd-account', a);
+    await page.fill('#wyd-password', p);
+    await page.tap('.wyd-login-submit');
+  };
+  const secret = 'Sénha_123';
+
+  let { context, page } = await open();
+  check(`${deviceName}: sem login automático o formulário abre`, await until(page, () => !document.getElementById('wyd-login').hidden));
+  let s = await page.evaluate(() => {
+    const r = q => document.querySelector(q).getBoundingClientRect();
+    const cs = getComputedStyle(document.getElementById('wyd-password'));
+    const box = document.getElementById('wyd-login');
+    return { fit: box.scrollHeight <= box.clientHeight + 1, font: parseFloat(cs.fontSize), select: cs.userSelect,
+      height: r('.wyd-login-submit').height, auto: [...document.querySelectorAll('.wyd-login-input input')].map(i => i.autocomplete).join(),
+      type: document.getElementById('wyd-password').type, esc: getComputedStyle(document.querySelector('.wyd-hud-system')).display,
+      kb: getComputedStyle(document.querySelector('.wyd-hud-btn[title="Teclado"]')).display,
+      gear: r('.wyd-hud-top').bottom <= r('.wyd-login h2').top };
+  });
+  check(`${deviceName}: cabe na tela, sem zoom e com preenchimento automático`, s.fit && s.font >= 16 && s.select === 'text' && s.height >= 44
+    && s.auto === 'username,current-password' && s.type === 'password' && s.esc === 'none' && s.kb === 'none' && s.gear, JSON.stringify(s));
+  if (process.env.MOBILE_SHOT) await page.screenshot({ path: `${process.env.MOBILE_SHOT}-login-${deviceName.replace(/\s/g, '')}.png` });
+
+  await page.tap('.wyd-login-reveal');
+  const revealed = await page.getAttribute('#wyd-password', 'type');
+  await page.tap('.wyd-login-reveal');
+  check(`${deviceName}: mostrar e ocultar a senha`, revealed === 'text' && await page.getAttribute('#wyd-password', 'type') === 'password');
+
+  await enter(page, 'abc', secret);
+  const shortAccount = await msg(page);
+  await enter(page, 'jogador1', 'senhamuitolonga');
+  check(`${deviceName}: limites da conta e da senha sem enviar`, /4 a 12/.test(shortAccount) && /4 a 11/.test(await msg(page))
+    && await page.evaluate(() => login.sent.length === 0));
+
+  // Teclado aberto: a área visível encolhe.
+  await page.setViewportSize({ width: view.width, height: 170 });
+  await sleep(150);
+  s = await page.evaluate(() => {
+    const b = document.querySelector('.wyd-login-submit').getBoundingClientRect(), i = document.getElementById('wyd-password').getBoundingClientRect();
+    return { submit: b.bottom, input: i.top, h: innerHeight, top: getComputedStyle(document.querySelector('.wyd-hud-top')).display };
+  });
+  check(`${deviceName}: com o teclado aberto os campos e o botão cabem`, s.submit <= s.h && s.input >= 0 && s.top === 'none', JSON.stringify(s));
+  if (process.env.MOBILE_SHOT) await page.screenshot({ path: `${process.env.MOBILE_SHOT}-login-kb-${deviceName.replace(/\s/g, '')}.png` });
+  await page.setViewportSize(view);
+
+  await enter(page, 'jogador1', secret);
+  await until(page, () => login.sent.length === 1);
+  await page.tap('.wyd-login-submit', { force: true });
+  await sleep(500);
+  s = await page.evaluate(() => ({ sent: login.sent, disabled: document.querySelector('.wyd-login-submit').disabled }));
+  check(`${deviceName}: envia uma vez, com acento em Latin-1`, JSON.stringify(s.sent) === JSON.stringify([['jogador1', secret]]) && s.disabled, String(s.sent.length));
+  await page.evaluate(() => { login.message = 'Senha não confere.'; });
+  check(`${deviceName}: recusa do servidor aparece no formulário`, await until(page, () => document.querySelector('.wyd-login-message').textContent === 'Senha não confere.')
+    && !await page.isDisabled('.wyd-login-submit') && await page.evaluate(() => localStorage.getItem('wyd.account.v1')) === null);
+
+  await page.evaluate(() => { login.message = ''; });
+  await page.tap('.wyd-login-submit');
+  await until(page, () => login.sent.length === 2);
+  await page.evaluate(() => { login.scene = 'list'; });
+  check(`${deviceName}: conexão perdida libera nova tentativa`, await until(page, () => /conectar ao servidor/.test(document.querySelector('.wyd-login-message').textContent)));
+
+  await page.tap('.wyd-login-submit');
+  await until(page, () => login.sent.length === 3);
+  await page.evaluate(() => { login.message = ''; login.state = 5; });
+  check(`${deviceName}: login aceito fecha o formulário e limpa a senha`, await until(page, () => document.getElementById('wyd-login').hidden)
+    && await page.inputValue('#wyd-password') === '' && await page.evaluate(() => !document.documentElement.hasAttribute('data-login')));
+  s = await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, clientEvidence, clientProbe(), location.href]));
+  check(`${deviceName}: só o nome da conta fica guardado`, s.includes('"wyd.account.v1":"jogador1"') && !s.includes(secret));
+
+  await page.evaluate(() => { login.state = 7; login.scene = 'list'; login.message = 'Conexão encerrada.'; });
+  check(`${deviceName}: de volta ao login, reabre com a conta e o aviso`, await until(page, () => !document.getElementById('wyd-login').hidden)
+    && await page.inputValue('#wyd-account') === 'jogador1' && await msg(page) === 'Conexão encerrada.');
+  await page.evaluate(() => { login.box = 9; });
+  const under = await until(page, () => document.getElementById('wyd-login').hidden);
+  await page.evaluate(() => { login.box = 0; });
+  check(`${deviceName}: caixa do jogo não fica escondida`, under && await until(page, () => !document.getElementById('wyd-login').hidden));
+  await page.tap('text=Usar a tela original');
+  await sleep(600);
+  check(`${deviceName}: tela original continua disponível`, !await shown(page) && page.errors.length === 0, page.errors.join());
+  await page.close();
+
+  ({ page } = await open({ context }));
+  await until(page, () => !document.getElementById('wyd-login').hidden);
+  const remembered = await page.inputValue('#wyd-account');
+  await page.evaluate(() => { login.ready = false; });
+  await page.uncheck('#wyd-remember');
+  await page.fill('#wyd-password', secret);
+  await page.tap('.wyd-login-submit');
+  await sleep(500);
+  const early = await page.evaluate(() => login.sent.length);
+  await page.evaluate(() => { login.ready = true; });
+  await until(page, () => login.sent.length === 1);
+  await page.evaluate(() => { login.state = 5; });
+  await until(page, () => document.getElementById('wyd-login').hidden);
+  check(`${deviceName}: lembra a conta, espera o painel e esquece quando desmarcado`, remembered === 'jogador1' && early === 0
+    && await page.evaluate(() => localStorage.getItem('wyd.account.v1')) === null);
+  await context.close();
+
+  ({ context, page } = await open());
+  await until(page, () => !document.getElementById('wyd-login').hidden);
+  await page.tap('text=Entrar pelo site');
+  await page.waitForURL('**/portal').catch(() => {});
+  check(`${deviceName}: "Entrar pelo site" abre o portal`, page.url().endsWith('/portal'), page.url());
+  await context.close();
+
+  ({ context, page } = await open({ handoff: true }));
+  await until(page, () => login.sent.length === 1);
+  await sleep(600);
+  const quiet = !await shown(page);
+  await page.evaluate(() => { login.message = 'Conta em uso.'; });
+  check(`${deviceName}: login automático não mostra o formulário, só a recusa`, quiet && await until(page, () =>
+    !document.getElementById('wyd-login').hidden && document.querySelector('.wyd-login-message').textContent === 'Conta em uso.'));
+  await context.close();
+}
+
 // 13. Desktop continua desktop (sem toque, ponteiro fino).
-{
+if (!part || part === 'desktop') {
   console.log('\n# desktop');
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const page = await context.newPage();
@@ -624,7 +794,7 @@ for (const deviceName of ['Pixel 7', 'iPhone 14']) {
   await ready(page);
   const s = await page.evaluate(() => ({ ui: document.documentElement.dataset.ui ?? null, boot: fake.bootCanvas,
     hud: !!document.getElementById('wyd-hud'), rotate: getComputedStyle(document.getElementById('wyd-rotate')).display,
-    kb: !!document.getElementById('wyd-keyboard') }));
+    kb: !!document.getElementById('wyd-keyboard') || !!document.getElementById('wyd-login') }));
   check('desktop: layout inalterado', s.ui === null && s.boot.join('x') === '800x600' && !s.hud && !s.kb && s.rotate === 'none', JSON.stringify(s));
   const c = await page.evaluate(() => ({ hidden: document.getElementById('chat').hidden,
     sockets: (window.__sockets || []).filter(u => /chat/i.test(u)).length }));

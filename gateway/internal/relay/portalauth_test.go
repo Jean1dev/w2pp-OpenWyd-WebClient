@@ -149,6 +149,25 @@ func TestPortalGateFlow(t *testing.T) {
 	}
 }
 
+func TestConfigPortalLogin(t *testing.T) {
+	read := func(gw *Gateway) string {
+		w := httptest.NewRecorder()
+		gw.handleConfig(w, httptest.NewRequest(http.MethodGet, "/config.json", nil))
+		return w.Body.String()
+	}
+	h, _ := portalHarness(t)
+	body := read(h.gw)
+	if !strings.Contains(body, `"portalLogin":"https://portal.example/jogar"`) {
+		t.Fatalf("config with the portal gate: %s", body)
+	}
+	if strings.Contains(body, testTicketSecret) {
+		t.Fatal("config leaks the ticket secret")
+	}
+	if body := read(newHarness(t, func(*config.Config) {}).gw); strings.Contains(body, "portalLogin") {
+		t.Fatalf("config without the portal gate: %s", body)
+	}
+}
+
 func TestPortalTicketRejects(t *testing.T) {
 	h, _ := portalHarness(t)
 	now := time.Now()

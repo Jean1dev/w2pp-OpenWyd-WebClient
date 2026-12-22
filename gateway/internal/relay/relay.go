@@ -115,6 +115,9 @@ type browserConfig struct {
 	AssetManifestVersion string `json:"assetManifestVersion,omitempty"`
 	// Chat tells the page whether /chat/ws exists (ADR 018).
 	Chat bool `json:"chat"`
+	// PortalLogin is where the page sends a player to log in by the portal
+	// (ADR 026); empty without the portal gate.
+	PortalLogin string `json:"portalLogin,omitempty"`
 }
 
 // handleConfig tells the page which endpoint and protocol version to use. The
@@ -131,12 +134,17 @@ func (g *Gateway) handleConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
+	portalLogin := ""
+	if g.cfg.PortalAuth != nil {
+		portalLogin = portalLoginURL(g.cfg.PortalAuth)
+	}
 	_ = json.NewEncoder(w).Encode(browserConfig{
 		Channel:              ch.Name,
 		WSURL:                ch.PublicWSURL,
 		ClientVersion:        ch.ClientVersion,
 		AssetManifestVersion: g.cfg.AssetManifestVersion,
 		Chat:                 g.chat != nil,
+		PortalLogin:          portalLogin,
 	})
 }
 
