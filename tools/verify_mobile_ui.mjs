@@ -17,6 +17,35 @@ const WM = { MOVE: 0x200, LDOWN: 0x201, LUP: 0x202, RDOWN: 0x204, RUP: 0x205, MD
 const FAKE_RUNTIME = `
 (() => {
   window.fake = { mouse: [], keys: [], bootCanvas: null };
+  // Mundo mínimo com as regras lidas em TMFieldScene/TMHuman/EventTranslator:
+  // o hover só muda no tick, o botão vale por nível, e enquanto anda com o
+  // botão segurado (moving) passar sobre alguém não ataca nem abre NPC.
+  const world = window.world = {
+    list: [], cursor: [0, 0], hover: 0, L: false, R: false, moving: false, panels: 0, slot: -1, log: [],
+    at(id) { return id === 7 ? { sx: Module.canvas.width / 2, sy: Module.canvas.height / 2, x: 100, y: 100 } : world.list.find(e => e.id === id); },
+    tick() {
+      const [cx, cy] = world.cursor;
+      world.hover = world.list.find(e => Math.abs(e.sx - cx) < 16 && Math.abs(e.sy + 20 - cy) < 18)?.id ?? 0;
+      const e = world.at(world.hover);
+      const add = x => { if (world.log.at(-1) !== x) world.log.push(x); };
+      if (world.L && !world.moving) {
+        if (e && world.hover) { if (e.mob) add("attack:" + e.id); }
+        else { world.moving = true; add("walk"); }
+      }
+      if (world.R) add("cast:" + world.slot + ":" + world.hover);
+    },
+    mouse(msg, x, y) {
+      world.cursor = [x, y];
+      if (msg === 0x201) world.L = true;
+      if (msg === 0x204) world.R = true;
+      if (msg === 0x205) world.R = false;
+      if (msg === 0x202) {
+        world.L = world.moving = false;
+        const e = world.at(world.hover);
+        world.log.push(world.hover && e && !e.mob ? "npc:" + e.id : "up");
+      }
+    }
+  };
   Object.assign(Module, {
     UTF8ToString: () => "",
     _wyd_audio_set_levels: () => 1,
@@ -24,13 +53,31 @@ const FAKE_RUNTIME = `
     _wyd_audio_resume: () => 1,
     _wyd_boot_client() { fake.bootCanvas = [Module.canvas.width, Module.canvas.height]; return 1; },
     _wyd_set_game_state() {},
-    _wyd_tick_client: () => 0,
+    _wyd_configure_optimized_view: () => window.fakeNoWide ? 0 : 1,
+    _wyd_optimized_view_enabled: () => 1,
+    _wyd_optimized_ui_scale_percent: () => 80,
+    _wyd_tick_client: () => { world.tick(); return 0; },
     _wyd_field_has_my_human: () => window.fakeInField ? 1 : 0,
+    _wyd_field_myhuman_id: () => 7,
+    _wyd_field_myhuman_x: () => 100, _wyd_field_myhuman_y: () => 100,
+    _wyd_field_human_screen: (id, w) => { const e = world.at(id); return e ? (w ? e.sy : e.sx) : -1; },
+    _wyd_field_human_x: id => world.at(id)?.x ?? -1, _wyd_field_human_y: id => world.at(id)?.y ?? -1,
+    _wyd_field_human_next: after => Math.min(...world.list.map(e => e.id).filter(i => i > after), Infinity) % Infinity || 0,
+    _wyd_field_human_attackable: id => world.at(id)?.mob ? 1 : 0,
+    _wyd_field_hover_human_id: () => world.hover,
+    _wyd_field_hover_entity: () => world.hover ? 1 : 0,
+    _wyd_field_pick_at: (x, y) => { world.cursor = [x, y]; return 1; },
+    _wyd_field_open_panels: () => world.panels,
+    _wyd_scene_msgbox_message: () => 0,
+    _wyd_field_cursor_item: () => 0,
+    _wyd_field_selected_short_skill: () => world.slot,
+    _wyd_field_short_skill_aggressive: s => [1, 0, -1][s] ?? -1,
     // Campo de texto do jogo: Enter abre (chat do jogo), Esc fecha.
     _wyd_text_input_active: () => window.fakeText ? 1 : 0,
-    _wyd_mouse_event: (msg, f, x, y, w) => { fake.mouse.push([msg, f, x, y, w]); return 1; },
+    _wyd_mouse_event: (msg, f, x, y, w) => { fake.mouse.push([msg, f, x, y, w]); world.mouse(msg, x, y); return 1; },
     _wyd_key_event: (msg, code) => {
       fake.keys.push([msg, code]);
+      if (msg === 0x102 && code >= 0x30 && code <= 0x39) world.slot = code === 0x30 ? 9 : code - 0x31;
       if (msg === 0x100 && code === 0x0d && window.fakeEnterOpensText) window.fakeText = true;
       if (msg === 0x100 && code === 0x1b) window.fakeText = false;
       return 1;
@@ -136,12 +183,13 @@ for (const deviceName of ['Pixel 7', 'iPhone 14']) {
     rotate: getComputedStyle(document.getElementById('wyd-rotate')).display,
     hud: getComputedStyle(document.getElementById('wyd-hud')).display }));
   check(`${deviceName}: detectado como mobile`, s.ui === 'mobile' && s.dev.source === 'detected', JSON.stringify(s.dev));
-  check(`${deviceName}: padrão 640x480`, s.boot.join('x') === '640x480', s.boot.join('x'));
+  check(`${deviceName}: padrão é a tela larga`, s.boot[1] === 480
+    && Math.abs(s.boot[0] / 480 - landscape.width / landscape.height) < 0.01, s.boot.join('x'));
   check(`${deviceName}: paisagem sem aviso, sem título, HUD visível`, s.orient === 'landscape' && s.rotate === 'none'
     && s.h1 === 'none' && s.hud === 'block', JSON.stringify(s));
   let box = await canvasBox(page);
   const vp = page.viewportSize();
-  check(`${deviceName}: canvas ajustado à tela`, Math.abs(box.height - vp.height) <= 2 || Math.abs(box.width - vp.width) <= 2,
+  check(`${deviceName}: canvas ocupa a tela toda`, Math.abs(box.height - vp.height) <= 4 && Math.abs(box.width - vp.width) <= 4,
     `${Math.round(box.width)}x${Math.round(box.height)} em ${vp.width}x${vp.height}`);
   s = await page.evaluate(() => ({ skills: getComputedStyle(document.querySelector('.wyd-hud-right')).display,
     system: getComputedStyle(document.querySelector('.wyd-hud-system')).display }));
@@ -227,9 +275,10 @@ for (const deviceName of ['Pixel 7', 'iPhone 14']) {
   await sleep(600);
   s = await page.evaluate(() => getComputedStyle(document.querySelector('.wyd-hud-right')).display);
   check(`${deviceName}: no Field a barra aparece`, s !== 'none', s);
+  const hudBtn = title => page.locator(`.wyd-hud-btn[title="${title}"]`);
   const hud = async (label, expect) => {
     await clear();
-    const b = await page.locator('.wyd-hud-btn', { hasText: new RegExp(`^${label}$`) }).first().boundingBox();
+    const b = await hudBtn(label).boundingBox();
     await t.tap(b.x + b.width / 2, b.y + b.height / 2);
     await sleep(50);
     const k = await keys();
@@ -238,12 +287,133 @@ for (const deviceName of ['Pixel 7', 'iPhone 14']) {
       JSON.stringify(k) === JSON.stringify([[WM.KEYDOWN, expect[0]], [WM.CHAR, expect[1]], [WM.KEYUP, expect[0]]]) && ms.length === 0,
       JSON.stringify({ k, mouse: ms.length }));
   };
-  await hud('Inv', [0x49, 0x69]);
-  await hud('Skill', [0x53, 0x73]);
-  await hud('3', [0x33, 0x33]);
-  await hud('0', [0x30, 0x30]);
-  await hud('Q', [0x51, 0x71]);
-  await hud('Esc', [0x1b, 0x1b]);
+  await hud('Inventário (I)', [0x49, 0x69]);
+  await hud('Skills (S)', [0x53, 0x73]);
+  await hud('Atalho Q', [0x51, 0x71]);
+  await hud('Página da barra (Z)', [0x5a, 0x7a]);
+  await hud('Fechar / voltar', [0x1b, 0x1b]);
+
+  // 7b. Nada sobreposto nem fora da tela, também na altura do Safari com abas.
+  for (const size of [landscape, { width: 750, height: 285 }]) {
+    await page.setViewportSize(size);
+    await sleep(100);
+    s = await page.evaluate(() => {
+      const els = [...document.querySelectorAll('.wyd-hud-btn, .wyd-stick, .wyd-settings > summary')].filter(e => e.offsetWidth);
+      const round = e => getComputedStyle(e).borderRadius === '50%';
+      const bad = [];
+      els.forEach((a, i) => {
+        const p = a.getBoundingClientRect();
+        if (p.left < 0 || p.top < 0 || p.right > innerWidth || p.bottom > innerHeight) bad.push('fora: ' + (a.title || a.className));
+        for (const b of els.slice(i + 1)) {
+          const q = b.getBoundingClientRect();
+          const hit = round(a) && round(b)
+            ? Math.hypot(p.x + p.width / 2 - q.x - q.width / 2, p.y + p.height / 2 - q.y - q.height / 2) < (p.width + q.width) / 2 - 1
+            : p.left < q.right - 1 && q.left < p.right - 1 && p.top < q.bottom - 1 && q.top < p.bottom - 1;
+          if (hit) bad.push((a.title || a.className) + ' × ' + (b.title || b.className));
+        }
+      });
+      return { n: els.length, bad };
+    });
+    check(`${deviceName}: HUD sem sobreposição em ${size.width}x${size.height}`, s.n > 20 && s.bad.length === 0, JSON.stringify(s));
+  }
+  await page.setViewportSize(landscape);
+  await sleep(100);
+
+  // 7c. Direcional, ataque e skills (web/pad.js) contra o mundo falso.
+  const W = boot[0], H = boot[1];
+  const setWorld = (list, panels = 0) => page.evaluate(([list, panels]) => {
+    Object.assign(world, { list, panels, L: false, R: false, moving: false, log: [] });
+    fake.mouse.length = fake.keys.length = 0;
+  }, [list, panels]);
+  const log = () => page.evaluate(() => world.log);
+  const released = () => page.evaluate(() => !world.L && !world.R && WydPad.state().mode === 'idle');
+  const hold = async (el, dx, dy, ms) => {
+    const b = await el.boundingBox();
+    const x = b.x + b.width / 2, y = b.y + b.height / 2;
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, id: 0 }] });
+    if (dx || dy) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + dx, y: y + dy, id: 0 }] });
+    await sleep(ms);
+    const during = await page.evaluate(() => ({ L: world.L, cursor: [...world.cursor], log: [...world.log] }));
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await sleep(400);
+    return during;
+  };
+  const stick = page.locator('.wyd-stick'), attack = hudBtn('Atacar o monstro mais próximo');
+  const npc = (id, sx, sy) => ({ id, sx, sy, x: 102, y: 100 });
+  const mob = (id, sx, sy, x = 102) => ({ id, sx, sy, x, y: 100, mob: true });
+
+  for (const [nome, dx, dy] of [['direita', 40, 0], ['esquerda', -40, 0], ['cima', 0, -40], ['baixo', 0, 40]]) {
+    await setWorld([]);
+    const d = await hold(stick, dx, dy, 400);
+    const vx = d.cursor[0] - W / 2, vy = d.cursor[1] - H * 0.54;
+    check(`${deviceName}: direcional para ${nome} anda e solta`, d.L && d.log.join() === 'walk'
+      && (dx ? Math.sign(vx) === Math.sign(dx) && Math.abs(vy) < 5 : Math.sign(vy) === Math.sign(dy) && Math.abs(vx) < 5)
+      && await released() && (await log()).join() === 'walk,up', JSON.stringify(d.cursor));
+  }
+  // NPC exatamente no primeiro ponto: não clica nele, nem ao apertar nem ao soltar.
+  await setWorld([npc(1001, W / 2 + 0.24 * H, H * 0.54 - 20)]);
+  await hold(stick, 40, 0, 500);
+  let l = await log();
+  check(`${deviceName}: direcional desvia do NPC ao apertar e ao soltar`, l.includes('walk') && !l.some(x => x.startsWith('npc')) && await released(), l.join());
+  await setWorld([], 1 << 7);
+  await hold(stick, 40, 0, 300);
+  check(`${deviceName}: com janela aberta o direcional não clica`, (await mouse()).length === 0);
+
+  // Ataque: ignora o NPC mais perto, escolhe o monstro mais próximo.
+  await setWorld([npc(1001, W / 2 + 40, H / 2), mob(1002, W / 2 + 150, H / 2, 105), mob(1003, W / 2 - 100, H / 2, 98)]);
+  await t.tap(...await attack.boundingBox().then(b => [b.x + 37, b.y + 37]));
+  await sleep(500);
+  l = await log();
+  check(`${deviceName}: atacar mira o monstro mais próximo`, l.join() === 'attack:1003,up' && await released(), l.join());
+  await setWorld([mob(1002, W / 2 + 150, H / 2)]);
+  await hold(attack, 0, 0, 1300);
+  l = await log();
+  check(`${deviceName}: segurar repete o ataque`, l.filter(x => x === 'attack:1002').length >= 2 && !l.includes('walk') && await released(), l.join());
+  await setWorld([npc(1001, W / 2 + 40, H / 2)]);
+  await hold(attack, 0, 0, 200);
+  check(`${deviceName}: sem monstro não clica`, (await log()).length === 0 && await released());
+
+  // Direcional e ataque juntos: solta o passo, ataca, volta a andar.
+  await setWorld([mob(1002, W / 2 - 150, H / 2)]);
+  const sb = await stick.boundingBox(), ab = await attack.boundingBox();
+  const P0 = { x: sb.x + 100, y: sb.y + 62, id: 0 }, P1 = { x: ab.x + 37, y: ab.y + 37, id: 1 };
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [P0] });
+  await sleep(250);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [P0, P1] });
+  await sleep(60);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [P1] });
+  await sleep(600);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await sleep(300);
+  l = await log();
+  check(`${deviceName}: ataca no meio da caminhada e volta a andar`, l.join() === 'walk,up,attack:1002,up,walk,up' && await released(), l.join());
+
+  // Skills: 1 ofensiva (monstro), 2 de apoio (chão), 3 vazia; 0 na segunda página.
+  const tapBtn = async title => { const b = await hudBtn(title).boundingBox(); await t.tap(b.x + b.width / 2, b.y + b.height / 2); await sleep(500); };
+  await setWorld([mob(1002, W / 2 + 150, H / 2)]);
+  await tapBtn('Skill 1');
+  l = await log();
+  check(`${deviceName}: skill ofensiva vai no monstro`, l.join() === 'cast:0:1002' && await released(), l.join());
+  await setWorld([mob(1002, W / 2 + 150, H / 2)]);
+  await tapBtn('Skill 2');
+  l = await log();
+  check(`${deviceName}: skill de apoio não mira o monstro`, l.join() === 'cast:1:0' && await released(), l.join());
+  await setWorld([mob(1002, W / 2 + 150, H / 2)]);
+  await tapBtn('Skill 3');
+  check(`${deviceName}: slot vazio só seleciona`, (await log()).length === 0 && (await keys()).length === 3 && (await mouse()).length === 0);
+  await tapBtn('Mostrar as skills 6 a 0 ou 1 a 5');
+  await setWorld([]);
+  await tapBtn('Skill 0');
+  check(`${deviceName}: segunda página manda a tecla 0`, JSON.stringify((await keys())[0]) === JSON.stringify([WM.KEYDOWN, 0x30]));
+  await tapBtn('Mostrar as skills 6 a 0 ou 1 a 5');
+
+  // Perder o foco no meio da caminhada solta o botão na hora.
+  await setWorld([]);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [P0] });
+  await sleep(250);
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  check(`${deviceName}: perder o foco solta tudo`, await released());
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
 
   // 8. Teclado virtual: Enter abre o campo do jogo, digitar vira CHAR, o
   // campo oculto não guarda o texto, Backspace chega, Esc fecha.
@@ -312,6 +482,24 @@ for (const deviceName of ['Pixel 7', 'iPhone 14']) {
   check(`${deviceName}: preferência salva "desktop"`, s.ui === null && s.src === 'saved' && s.sel === 'desktop', JSON.stringify(s));
   await page.evaluate(() => localStorage.removeItem('wyd.layout.v1'));
 
+  // 11b. Escolha 4:3 no painel, e runtime sem o modo largo.
+  await page.goto(base);
+  await ready(page);
+  await page.locator('.wyd-settings > summary').tap();
+  await page.selectOption('#wyd-view', 'classic');
+  await Promise.all([page.waitForEvent('load'), page.click('.wyd-settings-confirm .wyd-primary')]);
+  await ready(page);
+  s = await page.evaluate(() => ({ boot: fake.bootCanvas, sel: document.getElementById('wyd-view').value }));
+  check(`${deviceName}: painel volta para 4:3`, s.boot.join('x') === '640x480' && s.sel === 'classic', JSON.stringify(s));
+  await page.evaluate(() => localStorage.removeItem('wyd.settings.v1'));
+  await page.addInitScript(() => { window.fakeNoWide = sessionStorage.noWide === '1'; });
+  await page.evaluate(() => { sessionStorage.noWide = '1'; });
+  await page.goto(base);
+  await ready(page);
+  s = await page.evaluate(() => fake.bootCanvas);
+  check(`${deviceName}: runtime sem modo largo cai em 4:3`, s.join('x') === '640x480', s.join('x'));
+  await page.evaluate(() => sessionStorage.clear());
+
   // 12. Sem API de tela cheia (iPhone): o botão explica a Tela de Início. Pelo
   // ícone, o botão some. API e navigator.standalone são simulados.
   for (const installed of [false, true]) {
@@ -357,6 +545,9 @@ for (const deviceName of ['Pixel 7', 'iPhone 14']) {
     await page.evaluate(() => { window.fakeInField = true; });
     await sleep(600);
     await page.screenshot({ path: `${process.env.MOBILE_SHOT}-${deviceName.replace(/\s/g, '')}.png` });
+    await page.setViewportSize({ width: 750, height: 285 });
+    await sleep(100);
+    await page.screenshot({ path: `${process.env.MOBILE_SHOT}-285-${deviceName.replace(/\s/g, '')}.png` });
   }
   await context.close();
 }

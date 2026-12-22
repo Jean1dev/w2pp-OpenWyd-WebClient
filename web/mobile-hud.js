@@ -18,16 +18,21 @@ window.WydMobileHud = (() => {
   const digit = d => ({ label: d, vk: d.charCodeAt(0), ch: d.charCodeAt(0), title: `Skill ${d}` });
 
   const WINDOWS = [
-    letter("i", "Inv", "Inventário (I)"),
-    letter("s", "Skill", "Skills (S)"),
-    letter("c", "Pers", "Personagem (C)"),
-    letter("m", "Mapa", "Mapa (M)"),
-    letter("p", "Grupo", "Grupo (P)"),
-    letter("x", "Missão", "Missões (X)")
+    { ...letter("i", "Inv", "Inventário (I)"), icon: "M6 9h12l1 11H5zM9 9V7a3 3 0 0 1 6 0v2M9 13h6" },
+    { ...letter("s", "Skill", "Skills (S)"), icon: "M12 3l2.4 6.6L21 12l-6.6 2.4L12 21l-2.4-6.6L3 12l6.6-2.4z" },
+    { ...letter("c", "Pers", "Personagem (C)"), icon: "M12 4a4 4 0 1 1 0 8 4 4 0 0 1 0-8zM4 21c0-5 4-7 8-7s8 2 8 7" },
+    { ...letter("m", "Mapa", "Mapa (M)"), icon: "M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14" },
+    { ...letter("p", "Grupo", "Grupo (P)"), icon: "M9 5a3 3 0 1 1 0 6 3 3 0 0 1 0-6zM2 19c0-4 3-6 7-6s7 2 7 6M16 6a3 3 0 0 1 0 5M18 14c2 1 4 2 4 5" },
+    { ...letter("x", "Missão", "Missões (X)"), icon: "M7 3h12v15a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3h11M7 3v15M10 8h6M10 12h6" }
   ];
   const QUICK = [letter("q", "Q", "Atalho Q"), letter("w", "W", "Atalho W"), letter("e", "E", "Atalho E")];
   const SKILLS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"].map(digit);
   const PAGE = letter("z", "Pág", "Página da barra (Z)");
+  // Ícone próprio, como os do menu.
+  const SWORD = "M20 4l-1 5-9 9-4-4 9-9zM5 13l6 6M8 16l-4 4";
+  const SKILLS_SHOWN = 5;
+  const STICK_DEAD = 10;   // px do centro sem direção
+  const STICK_TRAVEL = 40; // px que o botão do direcional acompanha
   // Sentinela: o campo nunca fica vazio, para o Backspace do teclado virtual
   // gerar evento mesmo sem texto. Não guarda nada do que foi digitado.
   const SENTINEL = "  ";
@@ -162,25 +167,43 @@ window.WydMobileHud = (() => {
   }
 
   // ---- HUD ----
-  function button(k, onPress = () => sendKey(k)) {
+  function icon(path) {
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    const p = document.createElementNS(ns, "path");
+    p.setAttribute("d", path);
+    svg.append(p);
+    return svg;
+  }
+
+  // onPress: no pointerdown. onClick: tela cheia e teclado virtual, que o
+  // navegador só libera quando o dedo sobe (o pointerdown de toque não conta
+  // como gesto do usuário).
+  function button(k, onPress = () => sendKey(k), onClick = null) {
     const b = document.createElement("button");
     b.type = "button";
     b.className = "wyd-hud-btn";
-    b.textContent = k.label;
+    if (k.icon) b.append(icon(k.icon));
+    else b.textContent = k.label;
     b.title = k.title ?? k.label;
     b.setAttribute("aria-label", k.title ?? k.label);
     // pointerdown e não click: resposta imediata e sem roubar o foco do canvas.
     b.addEventListener("pointerdown", e => {
       e.preventDefault();
       e.stopPropagation();
-      onPress();
+      onPress?.();
       b.classList.add("wyd-hud-pressed");
     });
     for (const type of ["pointerup", "pointercancel", "pointerleave"]) {
       b.addEventListener(type, () => b.classList.remove("wyd-hud-pressed"));
     }
     // O teclado virtual precisa de um "click" de verdade no iOS.
-    b.addEventListener("click", e => e.preventDefault());
+    b.addEventListener("click", e => {
+      e.preventDefault();
+      onClick?.();
+    });
     return b;
   }
 
@@ -192,13 +215,65 @@ window.WydMobileHud = (() => {
     return g;
   }
 
-  // Tecla que pode abrir um campo de texto (Enter abre o chat do jogo): o
-  // teclado só abre dentro do mesmo gesto.
-  function keyThenKeyboard(k) {
-    return () => {
-      sendKey(k);
-      if (textActive()) openKeyboard();
+  // ---- direcional ----
+  function buildStick() {
+    const base = document.createElement("div");
+    base.className = "wyd-stick";
+    base.setAttribute("role", "application");
+    base.setAttribute("aria-label", "Direcional: arraste para andar");
+    const knob = document.createElement("div");
+    knob.className = "wyd-stick-knob";
+    base.append(knob);
+    let id = null;
+    const steer = e => {
+      const r = base.getBoundingClientRect();
+      const dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
+      const d = Math.hypot(dx, dy);
+      const k = d > STICK_TRAVEL ? STICK_TRAVEL / d : 1;
+      knob.style.transform = `translate(${dx * k}px, ${dy * k}px)`;
+      if (d >= STICK_DEAD) window.WydPad.setStick(dx, dy);
+      else window.WydPad.setStick(null);
     };
+    const end = e => {
+      if (e.pointerId !== id) return;
+      id = null;
+      knob.style.transform = "";
+      base.classList.remove("wyd-hud-pressed");
+      window.WydPad.setStick(null);
+    };
+    base.addEventListener("pointerdown", e => {
+      e.preventDefault();
+      if (id !== null) return;
+      id = e.pointerId;
+      base.setPointerCapture(id);
+      base.classList.add("wyd-hud-pressed");
+      steer(e);
+    });
+    base.addEventListener("pointermove", e => { if (e.pointerId === id) steer(e); });
+    for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) base.addEventListener(type, end);
+    return base;
+  }
+
+  // Segurar repete o ataque; o dedo pode escorregar para fora do botão.
+  function buildAttack() {
+    const b = button({ label: "Atacar", title: "Atacar o monstro mais próximo", icon: SWORD }, null);
+    b.classList.add("wyd-hud-attack");
+    b.addEventListener("pointerdown", e => {
+      b.setPointerCapture(e.pointerId);
+      window.WydPad.attackDown();
+    });
+    for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
+      b.addEventListener(type, () => window.WydPad.attackUp());
+    }
+    return b;
+  }
+
+  // Sem alvo ou slot vazio: o botão avisa.
+  function onMiss(kind) {
+    const b = kind === "attack" ? ui?.attack : ui?.lastSkill;
+    if (!b) return;
+    b.classList.add("wyd-hud-miss");
+    setTimeout(() => b.classList.remove("wyd-hud-miss"), 250);
   }
 
   function build(options) {
@@ -206,37 +281,61 @@ window.WydMobileHud = (() => {
     root.id = "wyd-hud";
     root.className = "wyd-hud";
 
-    const top = group("wyd-hud-top", "Página");
-    const full = button({ label: "⛶", title: "Tela cheia" }, () => options.toggleFullscreen?.());
+    const top = group("wyd-hud-top", "Página e janelas");
+    const full = button({ label: "⛶", title: "Tela cheia" }, null, () => options.toggleFullscreen?.());
     // Aberto pela Tela de Início: já não há barra do navegador para esconder.
     full.hidden = options.installed === true;
-    const kb = button({ label: "⌨", title: "Teclado" }, () => openKeyboard());
+    const kb = button({ label: "⌨", title: "Teclado" }, null, () => openKeyboard());
     const collapse = button({ label: "‹›", title: "Mostrar ou esconder os botões" }, () => {
+      window.WydPad.stop();
       root.classList.toggle("wyd-hud-collapsed");
     });
-    top.append(full, kb, collapse);
+    top.append(full, kb);
     if (options.settings) top.append(options.settings);
+    top.append(collapse);
+    const windows = document.createElement("div");
+    windows.className = "wyd-hud-windows";
+    for (const k of WINDOWS) windows.append(button(k));
+    top.append(windows);
 
-    const left = group("wyd-hud-left", "Janelas");
-    for (const k of WINDOWS) left.append(button(k));
-
+    // Ataque no canto; poções no arco de dentro, cinco skills no de fora.
     const right = group("wyd-hud-right", "Ações");
-    const skills = document.createElement("div");
-    skills.className = "wyd-hud-skills";
-    for (const k of SKILLS) skills.append(button(k));
-    const quick = document.createElement("div");
-    quick.className = "wyd-hud-quick";
-    for (const k of QUICK) quick.append(button(k));
-    quick.append(button(PAGE));
-    right.append(skills, quick);
+    const attack = buildAttack();
+    right.append(attack);
+    QUICK.forEach((k, i) => {
+      const b = button(k);
+      b.classList.add("wyd-hud-quick", `wyd-arc-q${i}`);
+      right.append(b);
+    });
+    SKILLS.forEach((k, i) => {
+      const b = button(k, () => {
+        ui.lastSkill = b;
+        window.WydPad.cast(k);
+      });
+      b.classList.add("wyd-hud-skill", `wyd-arc-s${i % SKILLS_SHOWN}`);
+      b.dataset.set = i < SKILLS_SHOWN ? "1" : "2";
+      right.append(b);
+    });
+    const swap = button({ label: "6–0", title: "Mostrar as skills 6 a 0 ou 1 a 5" }, () => {
+      const second = right.classList.toggle("wyd-hud-set2");
+      swap.textContent = second ? "1–5" : "6–0";
+    });
+    swap.classList.add("wyd-hud-swap");
+    const page = button(PAGE);
+    page.classList.add("wyd-hud-page");
+    right.append(swap, page);
+
+    const stick = buildStick();
 
     // Sempre visíveis: também servem nas telas de login e seleção.
     const system = group("wyd-hud-system", "Sistema");
-    system.append(button(ESC), button(ENTER, keyThenKeyboard(ENTER)));
+    // Enter pode abrir um campo de texto do jogo (chat): a tecla vai no toque e
+    // o teclado virtual abre quando o dedo sobe, ainda no mesmo gesto.
+    system.append(button(ESC), button(ENTER, undefined, () => { if (textActive()) openKeyboard(); }));
 
-    root.append(top, left, right, system);
+    root.append(top, right, stick, system);
     document.body.append(root);
-    ui = { root, full, left, right };
+    ui = { root, attack, lastSkill: null };
   }
 
   function attach(options) {
@@ -263,10 +362,11 @@ window.WydMobileHud = (() => {
     if (field !== inFieldNow) {
       inFieldNow = field;
       root.classList.toggle("wyd-hud-field", field);
+      if (!field) window.WydPad.stop();
     }
     // O jogo fechou o campo (Enter enviou, Esc): fecha o teclado também.
     if (document.activeElement === keyboard && state.textActive === 0) closeKeyboard();
   }
 
-  return { attach, update, onCanvasTap, openKeyboard, evidence, keys: { WINDOWS, QUICK, SKILLS, PAGE, ESC, ENTER } };
+  return { attach, update, sendKey, onMiss, onCanvasTap, openKeyboard, evidence, keys: { WINDOWS, QUICK, SKILLS, PAGE, ESC, ENTER } };
 })();

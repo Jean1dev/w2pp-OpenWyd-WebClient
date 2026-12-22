@@ -1,0 +1,43 @@
+Read-only probes for the mobile pad (ADR 023): whether a left click on an
+entity attacks it (the refusals of TMFieldScene::MobAttack for non-players) and
+whether a belt slot's skill needs an enemy. The page aims the original mouse
+click with them; nothing here sends a packet or changes state.
+
+diff --git a/webclient/client-wasm/compat/src/wyd_client_entry.cpp b/webclient/client-wasm/compat/src/wyd_client_entry.cpp
+--- a/webclient/client-wasm/compat/src/wyd_client_entry.cpp
++++ b/webclient/client-wasm/compat/src/wyd_client_entry.cpp
+@@ -1369,3 +1369,34 @@
+   if (!g_pApp) return g_wydAudioPendingLevel[which];
+   return which == 0 ? g_pApp->m_nSound : g_pApp->m_nMusic;
+ }
++
++// ---- Mobile pad (ADR 023, read-only) ----
++// Would a left click on this entity attack it? 1 for a live monster that
++// TMFieldScene::MobAttack accepts; 0 for players, merchants, summons, party,
++// own guild and anything in town. The page only aims with this: the click goes
++// through the original scene and the server decides the result.
++extern "C" WYD_EXPORT int wyd_field_human_attackable(unsigned int id) {
++  if (id < 1000) return 0;
++  TMHuman* h = WydFieldHuman(id);
++  TMHuman* me = h ? g_pCurrentScene->m_pMyHuman : nullptr;
++  if (!me || h == me) return 0;
++  if (h->m_cDie || h->m_cHide || h->m_bParty || h->m_cSummons || h->m_TradeDesc[0] || h->IsMerchant()) return 0;
++  if (h->m_cShadow == 1 && !me->m_JewelGlasses) return 0;
++  if (h->m_usGuild && (h->m_usGuild == me->m_usGuild || h->m_usGuild == g_pObjectManager->m_usAllyGuild)) return 0;
++  if ((h->m_stScore.Reserved & 0xF) == 15) {
++    // Kingdom guard: only the other kingdom's.
++    if (!me->m_cMantua || me->m_cMantua == 3 || h->m_cMantua == me->m_cMantua) return 0;
++  }
++  return me->IsInTown() || h->IsInTown() ? 0 : 1;
++}
++
++// Belt slot 0..19: 1 = the skill needs an enemy (g_pSpell Aggressive), 0 = it
++// does not, -1 = empty or passive. Same index mapping as TMFieldScene::SkillUse.
++extern "C" WYD_EXPORT int wyd_field_short_skill_aggressive(int slot) {
++  if (!g_pObjectManager || slot < 0 || slot >= 20) return -1;
++  int skill = static_cast<unsigned char>(g_pObjectManager->m_cShortSkill[slot]);
++  if (skill == 255) return -1;
++  if (skill > 104) skill += 95;
++  if (skill >= 248 || skill >= MAX_SPELL_LIST || g_pSpell[skill].Passive == 1) return -1;
++  return g_pSpell[skill].Aggressive == 1 ? 1 : 0;
++}

@@ -183,7 +183,7 @@ function probe() {
       humanHp: call("_wyd_field_myhuman_hp"), humanMaxHp: call("_wyd_field_myhuman_max_hp")
     },
     textInputActive: call("_wyd_text_input_active"),
-    touch: WydDevice.mobile ? { ...WydTouch.evidence, ...WydMobileHud.evidence } : null,
+    touch: WydDevice.mobile ? { ...WydTouch.evidence, ...WydMobileHud.evidence, pad: { ...WydPad.evidence, ...WydPad.state() } } : null,
     webgl2: call("_wyd_d3d9_is_webgl2"),
     glErrorTotal: call("_wyd_d3d9_gl_error_total"),
     settings: WydSettings.snapshot()
@@ -276,8 +276,16 @@ function wireTouch() {
     installed: WydSettings.installed,
     settings: WydSettings.panelElement()
   });
+  WydPad.attach({
+    call,
+    canvas,
+    takeOver: () => WydTouch.reset(),
+    sendKey: WydMobileHud.sendKey,
+    onMiss: kind => WydMobileHud.onMiss(kind)
+  });
   WydTouch.attach({
     canvas,
+    busy: () => WydPad.busy(),
     point: logicalPoint,
     send: (msg, flags, x, y, wheel) => call("_wyd_mouse_event", msg >>> 0, flags >>> 0, x | 0, y | 0, wheel | 0),
     onTap: () => WydMobileHud.onCanvasTap()
@@ -382,6 +390,7 @@ async function start() {
         const frame = () => {
           try {
             if (Module._wyd_tick_client() < 0) throw new Error("Falha no tick");
+            if (WydDevice.mobile) WydPad.frame();
             if (clientEvidence.frames++ === 0) Loader.done();
             if (clientEvidence.frames % 15 === 1) {
               if (autoServer) {
