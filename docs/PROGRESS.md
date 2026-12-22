@@ -35,7 +35,7 @@ Atualização: 02/10/2026. O cliente web, via gateway próprio, faz no tm-server
    - operador: o `Config.bin` do dataset traz música 0, então o jogador entra sem música; decidir se a página define um padrão;
    - leitura do pacote do IndexedDB: um contador de tempo ficaria parado (a leitura bloqueia a página); em seu lugar, um aviso fixo de espera, verificado com o pacote real em Chromium e Firefox ([evidência](evidence/07-web/2026-10-06-real-package.md#revisão-de-06102026-noite-aviso-na-leitura-do-cache));
    - operador, no domínio público: primeiro acesso e reabertura pelo portal.
-   - 7.3 mobile ([ADR 021](decisions/021-mobile-input.md)): camada web pronta e testada com runtime falso em emulação; falta runtime real, duas sessões e aparelhos reais (Android/Chrome e iPhone/Safari). Fase 4 ([ADR 022](decisions/022-runtime-viewport.md)) concluída: o modo Optimized do runtime dá widescreen sem patch C++ e está disponível como `?view=wide`; a UI não cresce além de 100%; o toque curto foi corrigido (segurava o botão por zero quadros). Em 22/12 o modo largo virou padrão no celular, com direcional e botão de ataque ([ADR 023](decisions/023-mobile-pad.md)), e barras próprias de HP/MP/EXP ([ADR 024](decisions/024-mobile-vitals.md)). Falta testar tudo no aparelho real.
+   - 7.3 mobile ([ADR 021](decisions/021-mobile-input.md)): camada web pronta e testada com runtime falso em emulação; falta runtime real, duas sessões e aparelhos reais (Android/Chrome e iPhone/Safari). Fase 4 ([ADR 022](decisions/022-runtime-viewport.md)) concluída: o modo Optimized do runtime dá widescreen sem patch C++ e está disponível como `?view=wide`; a UI não cresce além de 100%; o toque curto foi corrigido (segurava o botão por zero quadros). Em 22/12 o modo largo virou padrão no celular, com direcional e botão de ataque ([ADR 023](decisions/023-mobile-pad.md)), e barras próprias de HP/MP/EXP ([ADR 024](decisions/024-mobile-vitals.md)). O primeiro teste em iPhone confirmou a tela larga e as barras e gerou três correções ([ADR 025](decisions/025-mobile-device-fixes.md)). Falta testar tudo no aparelho real.
 6. Servidor ([ADR 019](decisions/019-duplicate-login-and-whisper.md)):
    - sussurro (nome de quem envia, espaço contra o corte do `&String[1]`, `/r`): [PR #374](https://github.com/Jean1dev/w2pp-OpenWYD/pull/374), `patches/server/0008`;
    - login duplicado como o original (derruba e salva a sessão antiga; a nova recebe `0x011D`/`0x011C` e tenta de novo): [PR #375](https://github.com/Jean1dev/w2pp-OpenWYD/pull/375), `patches/server/0009`;
@@ -1344,3 +1344,14 @@ Estados permitidos: Pendente, Em andamento, Bloqueada (motivo específico), Vali
   - Build real do runtime com os patches 0001–0035: 0 símbolos indefinidos; `check_public_exports`: 0 problemas.
 - **Não executado:** jogo com dataset, servidor e aparelho real. Que o painel original some de fato só se confirma ali.
 - **Próximo passo:** no aparelho, conferir se o painel original sumiu, comparar HP/MP/EXP com a janela de personagem (C), testar montado e com efeitos ativos.
+
+## Sessão de 22/12/2026 (3) — correções do primeiro teste em iPhone
+
+- **Evidência e decisão:** [ADR 025](decisions/025-mobile-device-fixes.md).
+- **Arquivos:** `web/settings.js`, `web/client.js`, `web/mobile-hud.js`, `web/pad.js`, `web/mobile.css`, novo `patches/openwyd/0036-mobile-chat-position.patch`, `tools/verify_mobile_ui.mjs`, ADR 025.
+- **Comandos e resultados:**
+  - `npm run mobile:ui`: 132/132 (runtime falso, emulação Chromium).
+  - `settings:ui` 26, `loading:ui` 33 e `chat:ui` 24 verificações, sem falha em Chromium. A parte Firefox não rodou: navegador ausente no ambiente.
+  - Build real do runtime com os patches 0001–0036: 0 símbolos indefinidos; `check_public_exports`: 0 problemas.
+- **Não executado:** as correções no jogo real e no aparelho; movimento, ataque e skills seguem sem confirmação.
+- **Próximo passo:** no iPhone, abrir em retrato e girar, conferir as bordas e o chat, andar nas quatro direções, atacar e lançar skills.

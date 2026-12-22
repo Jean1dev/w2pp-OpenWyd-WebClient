@@ -1,0 +1,72 @@
+Mobile chat position (ADR 025): the phone page's stick covered the original
+chat. Lets the page move the chat beside the stick and let its own clicks pass
+through the log. The click-to-walk test compared the cursor with the chat's
+position, which would have made the left of the screen dead once it moved; it
+now uses the same margin as a constant (BASE_ScreenResize(10) is where the scene
+puts the chat), so nothing changes when the chat is not moved.
+
+diff --git a/Projects/TMProject/TMFieldScene.cpp b/Projects/TMProject/TMFieldScene.cpp
+--- a/Projects/TMProject/TMFieldScene.cpp
++++ b/Projects/TMProject/TMFieldScene.cpp
+@@ -6355,7 +6355,7 @@
+ 				}
+ 				else if (m_pMyHuman->m_eMotion != ECHAR_MOTION::ECMOTION_SEATING && m_pMyHuman->m_eMotion != ECHAR_MOTION::ECMOTION_PUNISHING)
+ 				{
+-					if (static_cast<float>(nX) >= (m_pChatBack->GetPos().x + 10.0f) &&
++					if (static_cast<float>(nX) >= (BASE_ScreenResize(10.0f) + 10.0f) && // chat margin, wherever the chat is
+ 						abs(static_cast<int>(vec.x - m_pMyHuman->m_vecPosition.x)) < 15 &&
+ 						abs(static_cast<int>(vec.y - m_pMyHuman->m_vecPosition.y)) > 15)
+ 					{
+diff --git a/webclient/client-wasm/compat/src/wyd_client_entry.cpp b/webclient/client-wasm/compat/src/wyd_client_entry.cpp
+--- a/webclient/client-wasm/compat/src/wyd_client_entry.cpp
++++ b/webclient/client-wasm/compat/src/wyd_client_entry.cpp
+@@ -1452,3 +1452,49 @@
+   static_cast<SControl*>(vitals)->m_bVisible = hidden ? 0 : 1;
+   return 1;
+ }
++
++// ---- Mobile chat position (ADR 025) ----
++// Moves the original chat (log, channel tabs, text field and the small buttons
++// next to them) so the log starts at the given x, clear of the page's stick.
++// Idempotent; the field scene rebuilds the chat at the left edge on every
++// entry. Display only. Returns 1 when the chat is there.
++extern "C" WYD_EXPORT int wyd_field_set_chat_left(int left) {
++  if (!g_pCurrentScene || g_pCurrentScene->GetSceneType() != ESCENE_TYPE::ESCENE_FIELD) return 0;
++  TMFieldScene* field = static_cast<TMFieldScene*>(g_pCurrentScene);
++  SControlContainer* controls = field->GetCtrlContainer();
++  if (!controls || !controls->m_pControlRoot || !g_pDevice || !field->m_pChatList || !field->m_pChatBack ||
++      !field->m_pChatPanel) return 0;
++  SControl* list = field->m_pChatList;
++  const float width = static_cast<float>(g_pDevice->m_dwScreenWidth);
++  float target = static_cast<float>(left);
++  if (target > width - field->m_pChatBack->m_nWidth) target = width - field->m_pChatBack->m_nWidth;
++  if (target < 0.0f) target = 0.0f;
++  const float dx = target - list->m_nPosX;
++  if (dx > -1.0f && dx < 1.0f) return 1;
++
++  const float top = list->m_nPosY - 4.0f;
++  const float right = list->m_nPosX + field->m_pChatBack->m_nWidth;
++  const float small = BASE_ScreenResize(40.0f);
++  for (TreeNode* node = controls->m_pControlRoot->m_pDown; node; node = node->m_pNextLink) {
++    SControl* c = static_cast<SControl*>(node);
++    const bool chat = c == field->m_pChatList || c == field->m_pChatBack || c == field->m_pChatPanel ||
++        c == field->m_pChatSelectPanel || c == field->m_pChatListPanel || c == field->m_pEditChatPanel;
++    const bool beside = c->m_bVisible && c->m_nWidth > 0.0f && c->m_nWidth <= small && c->m_nHeight <= small &&
++        c->m_nPosX < right && c->m_nPosY >= top;
++    if (chat || beside) c->m_nPosX += dx;
++  }
++  // System notices are drawn to the right of the chat: keep them above it.
++  if (field->m_pChatListnotice)
++    field->m_pChatListnotice->m_nPosY = list->m_nPosY - field->m_pChatListnotice->m_nHeight - 4.0f;
++  return 1;
++}
++
++// While the page's stick or buttons aim the cursor, clicks go through the chat
++// log to the ground, as they do through its background.
++extern "C" WYD_EXPORT int wyd_field_set_chat_click_through(int on) {
++  if (!g_pCurrentScene || g_pCurrentScene->GetSceneType() != ESCENE_TYPE::ESCENE_FIELD) return 0;
++  SListBox* list = static_cast<TMFieldScene*>(g_pCurrentScene)->m_pChatList;
++  if (!list) return 0;
++  list->m_bSelectEnable = on ? 0 : 1;
++  return 1;
++}

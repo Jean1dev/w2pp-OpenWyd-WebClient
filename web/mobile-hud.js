@@ -320,6 +320,14 @@ window.WydMobileHud = (() => {
     put(`${id}-text`, label, v => { value.textContent = v; });
   }
 
+  // O chat do jogo nasce no canto do direcional: vai para a direita dele.
+  function placeChat() {
+    if (!ui.stick.offsetWidth) return;
+    const c = canvas.getBoundingClientRect();
+    const edge = (ui.stick.getBoundingClientRect().right - c.left) * canvas.width / c.width;
+    call("_wyd_field_set_chat_left", Math.max(0, Math.round(edge + 8)));
+  }
+
   // Chamado pelo laço de client.js a cada poucos quadros.
   function vitals() {
     if (!ui || inFieldNow !== true) return;
@@ -329,8 +337,9 @@ window.WydMobileHud = (() => {
     // Sem dados ainda: não mostra barras vazias nem esconde o painel original.
     put("ready", maxHp > 0, on => v.box.classList.toggle("wyd-vitals-ready", on));
     if (maxHp <= 0) return;
-    // Repetido porque o jogo recria o painel a cada entrada no Field.
+    // Repetidos porque o jogo recria os painéis a cada entrada no Field.
     call("_wyd_field_set_vitals_hidden", 1);
+    placeChat();
     setBar("hp", hp / maxHp, `${hp}/${maxHp}`);
     setBar("mp", maxMp > 0 ? mp / maxMp : 0, `${mp}/${maxMp}`);
     put("low", hp / maxHp <= LOW_HP, on => v.bars.hp.bar.classList.toggle("wyd-bar-low", on));
@@ -405,7 +414,7 @@ window.WydMobileHud = (() => {
     vitalsUi.bars.mount.bar.hidden = true;
     root.append(vitalsUi.box, top, right, stick, system);
     document.body.append(root);
-    ui = { root, attack, lastSkill: null, vitals: vitalsUi };
+    ui = { root, attack, stick, lastSkill: null, vitals: vitalsUi };
   }
 
   function attach(options) {
