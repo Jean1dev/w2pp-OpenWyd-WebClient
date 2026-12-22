@@ -1,0 +1,64 @@
+Mobile vitals (ADR 024): the phone page draws its own HP, MP and EXP bars. Two
+read-only probes (progress inside the level and mount HP) and one display-only
+switch that hides the original name/HP/MP panel, whose numbers are clipped in
+the Optimized view. No packet, no game state change; the desktop never calls it.
+
+diff --git a/webclient/client-wasm/compat/src/wyd_client_entry.cpp b/webclient/client-wasm/compat/src/wyd_client_entry.cpp
+--- a/webclient/client-wasm/compat/src/wyd_client_entry.cpp
++++ b/webclient/client-wasm/compat/src/wyd_client_entry.cpp
+@@ -1400,3 +1400,55 @@
+   if (skill >= 248 || skill >= MAX_SPELL_LIST || g_pSpell[skill].Passive == 1) return -1;
+   return g_pSpell[skill].Aggressive == 1 ? 1 : 0;
+ }
++
++// ---- Mobile vitals (ADR 024) ----
++// Progress inside the current level, 0..100, with the tables and the formula of
++// TMFieldScene::UpdateScoreUI. -1 = no character; 100 = last level.
++extern "C" WYD_EXPORT double wyd_field_my_exp_percent() {
++  TMHuman* me = g_pCurrentScene && g_pCurrentScene->GetSceneType() == ESCENE_TYPE::ESCENE_FIELD
++      ? g_pCurrentScene->m_pMyHuman : nullptr;
++  if (!me || !g_pObjectManager) return -1.0;
++  const STRUCT_MOB& m = g_pObjectManager->m_stMobData;
++  const bool second = me->Is2stClass() == 2;
++  const int count = second ? static_cast<int>(sizeof(g_pNextLevel_G2) / sizeof(g_pNextLevel_G2[0]))
++                           : static_cast<int>(sizeof(g_pNextLevel) / sizeof(g_pNextLevel[0]));
++  const int level = m.CurrentScore.Level;
++  if (level < 0) return -1.0;
++  if (level + 1 >= count) return 100.0;
++  const long long* table = second ? g_pNextLevel_G2 : g_pNextLevel;
++  const long long span = table[level + 1] - table[level];
++  if (span <= 0) return 100.0;
++  const double percent = 100.0 * static_cast<double>(m.Exp - table[level]) / static_cast<double>(span);
++  return percent < 0.0 ? 0.0 : percent > 100.0 ? 100.0 : percent;
++}
++
++// Mount HP as the original panel shows it: which 0 = current, 1 = max.
++// -1 = no mount or one without HP.
++extern "C" WYD_EXPORT int wyd_field_my_mount_hp(int which) {
++  TMHuman* me = g_pCurrentScene && g_pCurrentScene->GetSceneType() == ESCENE_TYPE::ESCENE_FIELD
++      ? g_pCurrentScene->m_pMyHuman : nullptr;
++  if (!me || me->m_cMount != 1 || !me->m_pMountHPBar) return -1;
++  if (me->m_sMountIndex >= 27 && me->m_sMountIndex <= 30) return -1;
++  return which ? me->m_pMountHPBar->GetMaxProgress() : me->m_pMountHPBar->GetCurrentProgress();
++}
++
++// Hides or shows the original name/HP/MP panel (P_CHAR_STATE), which the mobile
++// page replaces with its own bars. The panel is found as the top-level ancestor
++// of the HP bar; if the layout also keeps the skill belt in it, nothing is
++// hidden. Display only. Returns 1 when the panel is in the requested state.
++extern "C" WYD_EXPORT int wyd_field_set_vitals_hidden(int hidden) {
++  if (!g_pCurrentScene || g_pCurrentScene->GetSceneType() != ESCENE_TYPE::ESCENE_FIELD) return 0;
++  TMFieldScene* field = static_cast<TMFieldScene*>(g_pCurrentScene);
++  SControlContainer* controls = field->GetCtrlContainer();
++  if (!controls || !controls->m_pControlRoot || !field->m_pHPBar) return 0;
++  auto panel = [&](TreeNode* node) {
++    while (node && node->m_pTop && node->m_pTop != controls->m_pControlRoot) node = node->m_pTop;
++    return node && node->m_pTop ? node : nullptr;
++  };
++  TreeNode* vitals = panel(field->m_pHPBar);
++  if (!vitals || vitals == field->m_pHPBar || vitals == panel(field->m_pMainInfo1)) return 0;
++  // The flag, not SPanel::SetVisible: that one drops the scene's container when
++  // the panel is the picked control.
++  static_cast<SControl*>(vitals)->m_bVisible = hidden ? 0 : 1;
++  return 1;
++}

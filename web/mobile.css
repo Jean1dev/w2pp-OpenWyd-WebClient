@@ -67,7 +67,9 @@
 .wyd-hud-btn[hidden] { display: none; }
 
 .wyd-hud-top {
-  top: calc(env(safe-area-inset-top) + 4px); left: 50%; transform: translateX(-50%); align-items: flex-start;
+  /* No centro, ou logo depois das barras (150 px) quando a tela é estreita. */
+  top: calc(env(safe-area-inset-top) + 4px); left: max(50%, env(safe-area-inset-left) + 397px);
+  transform: translateX(-50%); align-items: flex-start;
 }
 .wyd-hud-top .wyd-hud-btn { min-height: 36px; min-width: 40px; border-radius: 8px; }
 .wyd-hud-windows { display: flex; gap: 6px; pointer-events: none; }
@@ -75,6 +77,33 @@
 .wyd-hud-btn svg { display: block; width: 22px; height: 22px; margin: auto; }
 .wyd-hud-btn svg path { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .wyd-hud-btn.wyd-hud-miss { border-color: #d9533f; background: rgba(140, 40, 28, .7); }
+
+/* HP, MP e EXP no lugar do painel original. Não recebe toque. */
+.wyd-vitals {
+  position: absolute; left: calc(env(safe-area-inset-left) + 8px); top: calc(env(safe-area-inset-top) + 4px);
+  width: 150px; display: none; flex-direction: column; gap: 3px; pointer-events: none;
+  font: 600 11px/1 system-ui, sans-serif; color: #f6eed8; text-shadow: 0 1px 2px #000, 0 0 2px #000;
+}
+.wyd-hud-field .wyd-vitals-ready { display: flex; }
+.wyd-vitals-head { display: flex; gap: 6px; height: 13px; align-items: center; }
+.wyd-vitals-head b { color: var(--gold); white-space: nowrap; }
+.wyd-vitals-head span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wyd-bar {
+  position: relative; height: 15px; overflow: hidden; display: flex; align-items: center; justify-content: space-between;
+  padding: 0 5px; box-sizing: border-box; background: rgba(12, 10, 8, .7); border: 1px solid rgba(226, 191, 104, .45); border-radius: 4px;
+}
+.wyd-bar[hidden] { display: none; }
+.wyd-bar i { position: absolute; inset: 0; transform-origin: 0 50%; transform: scaleX(0); }
+.wyd-bar em, .wyd-bar span { position: relative; font-style: normal; }
+.wyd-bar em { font-size: 9px; opacity: .85; }
+.wyd-bar-hp i { background: linear-gradient(#d8493a, #93231a); }
+.wyd-bar-mp i { background: linear-gradient(#3f7fd6, #1f4a93); }
+.wyd-bar-exp i { background: linear-gradient(#b98f35, #7d5c1c); }
+.wyd-bar-mount i { background: linear-gradient(#5b9a4a, #33632a); }
+.wyd-bar-exp, .wyd-bar-mount { height: 12px; font-size: 9px; }
+.wyd-bar-low { animation: wyd-low 1s ease-in-out infinite; }
+@keyframes wyd-low { 50% { border-color: #ff6a55; box-shadow: 0 0 6px 1px rgba(255, 80, 60, .8); } }
+@media (prefers-reduced-motion: reduce) { .wyd-bar-low { animation: none; border-color: #ff6a55; } }
 
 /* Ações: tudo medido a partir do canto. O ataque tem centro em (54, 54); as
    poções ficam num arco de raio 71 e as skills num de raio 128. */

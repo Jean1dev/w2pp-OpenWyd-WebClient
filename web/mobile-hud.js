@@ -38,6 +38,7 @@ window.WydMobileHud = (() => {
   const SENTINEL = "  ";
 
   let call = () => null;
+  let text = () => "";
   let canvas = null;
   let root = null;
   let keyboard = null;
@@ -276,6 +277,73 @@ window.WydMobileHud = (() => {
     setTimeout(() => b.classList.remove("wyd-hud-miss"), 250);
   }
 
+  // ---- HP, MP e EXP (ADR 024) ----
+  // Substitui o painel original de nome/HP/MP, que corta os números no modo
+  // largo. Só mostra o que o runtime já tem; o painel original some por
+  // wyd_field_set_vitals_hidden (apenas exibição).
+  const LOW_HP = 0.25;
+
+  function buildVitals() {
+    const box = document.createElement("div");
+    box.className = "wyd-vitals";
+    box.setAttribute("aria-label", "Personagem");
+    const head = document.createElement("div");
+    head.className = "wyd-vitals-head";
+    const level = document.createElement("b"), name = document.createElement("span");
+    head.append(level, name);
+    box.append(head);
+    const bars = {};
+    for (const [id, label] of [["hp", "HP"], ["mp", "MP"], ["exp", "EXP"], ["mount", "Montaria"]]) {
+      const bar = document.createElement("div");
+      bar.className = `wyd-bar wyd-bar-${id}`;
+      const fill = document.createElement("i"), tag = document.createElement("em"), value = document.createElement("span");
+      tag.textContent = label;
+      bar.append(fill, tag, value);
+      box.append(bar);
+      bars[id] = { bar, fill, value };
+    }
+    return { box, level, name, bars, shown: {} };
+  }
+
+  // Só escreve no DOM quando o valor muda.
+  function put(key, value, write) {
+    const { shown } = ui.vitals;
+    if (shown[key] === value) return;
+    shown[key] = value;
+    write(value);
+  }
+
+  function setBar(id, ratio, label) {
+    const { fill, value } = ui.vitals.bars[id];
+    const r = Math.min(1, Math.max(0, ratio || 0));
+    put(`${id}-fill`, r.toFixed(3), v => { fill.style.transform = `scaleX(${v})`; });
+    put(`${id}-text`, label, v => { value.textContent = v; });
+  }
+
+  // Chamado pelo laço de client.js a cada poucos quadros.
+  function vitals() {
+    if (!ui || inFieldNow !== true) return;
+    const v = ui.vitals;
+    const score = i => call("_wyd_field_my_score", i) ?? 0;
+    const hp = score(0), maxHp = score(1), mp = score(2), maxMp = score(3);
+    // Sem dados ainda: não mostra barras vazias nem esconde o painel original.
+    put("ready", maxHp > 0, on => v.box.classList.toggle("wyd-vitals-ready", on));
+    if (maxHp <= 0) return;
+    // Repetido porque o jogo recria o painel a cada entrada no Field.
+    call("_wyd_field_set_vitals_hidden", 1);
+    setBar("hp", hp / maxHp, `${hp}/${maxHp}`);
+    setBar("mp", maxMp > 0 ? mp / maxMp : 0, `${mp}/${maxMp}`);
+    put("low", hp / maxHp <= LOW_HP, on => v.bars.hp.bar.classList.toggle("wyd-bar-low", on));
+    // Arredonda para baixo: 100% só quando o nível realmente fecha.
+    const exp = call("_wyd_field_my_exp_percent") ?? -1;
+    setBar("exp", exp / 100, exp < 0 ? "" : `${(Math.floor(exp * 100) / 100).toFixed(2)}%`);
+    const mount = call("_wyd_field_my_mount_hp", 0) ?? -1, maxMount = call("_wyd_field_my_mount_hp", 1) ?? -1;
+    put("mount", mount >= 0 && maxMount > 0, on => { v.bars.mount.bar.hidden = !on; });
+    if (mount >= 0 && maxMount > 0) setBar("mount", mount / maxMount, `${mount}/${maxMount}`);
+    put("level", score(4) + 1, n => { v.level.textContent = `Nv ${n}`; });
+    put("name", text("_wyd_field_human_name", call("_wyd_field_myhuman_id") >>> 0) || "", s => { v.name.textContent = s; });
+  }
+
   function build(options) {
     root = document.createElement("div");
     root.id = "wyd-hud";
@@ -333,13 +401,16 @@ window.WydMobileHud = (() => {
     // o teclado virtual abre quando o dedo sobe, ainda no mesmo gesto.
     system.append(button(ESC), button(ENTER, undefined, () => { if (textActive()) openKeyboard(); }));
 
-    root.append(top, right, stick, system);
+    const vitalsUi = buildVitals();
+    vitalsUi.bars.mount.bar.hidden = true;
+    root.append(vitalsUi.box, top, right, stick, system);
     document.body.append(root);
-    ui = { root, attack, lastSkill: null };
+    ui = { root, attack, lastSkill: null, vitals: vitalsUi };
   }
 
   function attach(options) {
     call = options.call;
+    text = options.text ?? text;
     canvas = options.canvas;
     buildKeyboard();
     build(options);
@@ -368,5 +439,5 @@ window.WydMobileHud = (() => {
     if (document.activeElement === keyboard && state.textActive === 0) closeKeyboard();
   }
 
-  return { attach, update, sendKey, onMiss, onCanvasTap, openKeyboard, evidence, keys: { WINDOWS, QUICK, SKILLS, PAGE, ESC, ENTER } };
+  return { attach, update, vitals, sendKey, onMiss, onCanvasTap, openKeyboard, evidence, keys: { WINDOWS, QUICK, SKILLS, PAGE, ESC, ENTER } };
 })();

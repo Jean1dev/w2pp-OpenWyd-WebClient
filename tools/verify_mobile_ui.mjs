@@ -20,6 +20,7 @@ const FAKE_RUNTIME = `
   // Mundo mínimo com as regras lidas em TMFieldScene/TMHuman/EventTranslator:
   // o hover só muda no tick, o botão vale por nível, e enquanto anda com o
   // botão segurado (moving) passar sobre alguém não ataca nem abre NPC.
+  const vit = window.vit = { score: [320, 1280, 90, 400, 119], exp: 45.678, mount: [-1, -1], hidden: 0, calls: 0 };
   const world = window.world = {
     list: [], cursor: [0, 0], hover: 0, L: false, R: false, moving: false, panels: 0, slot: -1, log: [],
     at(id) { return id === 7 ? { sx: Module.canvas.width / 2, sy: Module.canvas.height / 2, x: 100, y: 100 } : world.list.find(e => e.id === id); },
@@ -58,6 +59,11 @@ const FAKE_RUNTIME = `
     _wyd_optimized_ui_scale_percent: () => 80,
     _wyd_tick_client: () => { world.tick(); return 0; },
     _wyd_field_has_my_human: () => window.fakeInField ? 1 : 0,
+    _wyd_field_my_score: i => vit.score[i] ?? -1,
+    _wyd_field_my_exp_percent: () => vit.exp,
+    _wyd_field_my_mount_hp: w => vit.mount[w],
+    _wyd_field_set_vitals_hidden: h => { vit.hidden = h; vit.calls++; return 1; },
+    _wyd_field_human_name: () => 0,
     _wyd_field_myhuman_id: () => 7,
     _wyd_field_myhuman_x: () => 100, _wyd_field_myhuman_y: () => 100,
     _wyd_field_human_screen: (id, w) => { const e = world.at(id); return e ? (w ? e.sy : e.sx) : -1; },
@@ -293,12 +299,32 @@ for (const deviceName of ['Pixel 7', 'iPhone 14']) {
   await hud('Página da barra (Z)', [0x5a, 0x7a]);
   await hud('Fechar / voltar', [0x1b, 0x1b]);
 
+  // 7a. Barras de HP, MP e EXP (ADR 024).
+  const vitals = async patch => {
+    await page.evaluate(p => Object.assign(vit, p), patch);
+    await sleep(250);
+    return page.evaluate(() => ({ hidden: vit.hidden, shown: !!document.querySelector('.wyd-vitals').offsetWidth,
+      level: document.querySelector('.wyd-vitals-head b').textContent,
+      low: !!document.querySelector('.wyd-bar-low'), mount: !!document.querySelector('.wyd-bar-mount').offsetWidth,
+      ...Object.fromEntries(['hp', 'mp', 'exp', 'mount'].map(k => [k + 'Text', document.querySelector(`.wyd-bar-${k} span`).textContent])),
+      hpFill: document.querySelector('.wyd-bar-hp i').getBoundingClientRect().width / document.querySelector('.wyd-bar-hp').clientWidth,
+      cut: [...document.querySelectorAll('.wyd-bar')].some(b => b.offsetWidth && b.scrollWidth > b.clientWidth) }));
+  };
+  s = await vitals({ score: [0, 0, 0, 0, 0], hidden: 0 });
+  check(`${deviceName}: sem dados não mostra barras nem esconde o painel original`, !s.shown && s.hidden === 0, JSON.stringify(s));
+  s = await vitals({ score: [640, 1280, 90, 400, 119] });
+  check(`${deviceName}: barras mostram HP, MP, EXP e nível`, s.shown && s.hidden === 1 && s.hpText === '640/1280' && s.mpText === '90/400'
+    && s.expText === '45.67%' && s.level === 'Nv 120' && Math.abs(s.hpFill - 0.5) < 0.02 && !s.low && !s.mount, JSON.stringify(s));
+  s = await vitals({ score: [32000, 320000, 0, 0, 398], exp: 99.999, mount: [12000, 30000] });
+  check(`${deviceName}: HP baixo, montaria e números grandes cabem`, s.low && s.mount && s.mountText === '12000/30000' && !s.cut
+    && s.expText === '99.99%' && s.mpText === '0/0', JSON.stringify(s));
+
   // 7b. Nada sobreposto nem fora da tela, também na altura do Safari com abas.
   for (const size of [landscape, { width: 750, height: 285 }]) {
     await page.setViewportSize(size);
     await sleep(100);
     s = await page.evaluate(() => {
-      const els = [...document.querySelectorAll('.wyd-hud-btn, .wyd-stick, .wyd-settings > summary')].filter(e => e.offsetWidth);
+      const els = [...document.querySelectorAll('.wyd-hud-btn, .wyd-stick, .wyd-vitals, .wyd-settings > summary')].filter(e => e.offsetWidth);
       const round = e => getComputedStyle(e).borderRadius === '50%';
       const bad = [];
       els.forEach((a, i) => {
@@ -317,7 +343,7 @@ for (const deviceName of ['Pixel 7', 'iPhone 14']) {
     check(`${deviceName}: HUD sem sobreposição em ${size.width}x${size.height}`, s.n > 20 && s.bad.length === 0, JSON.stringify(s));
   }
   await page.setViewportSize(landscape);
-  await sleep(100);
+  await vitals({ score: [640, 1280, 90, 400, 119], exp: 45.678, mount: [-1, -1] });
 
   // 7c. Direcional, ataque e skills (web/pad.js) contra o mundo falso.
   const W = boot[0], H = boot[1];

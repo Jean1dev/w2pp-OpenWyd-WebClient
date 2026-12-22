@@ -271,6 +271,7 @@ function wireInput() {
 function wireTouch() {
   WydMobileHud.attach({
     call,
+    text,
     canvas,
     toggleFullscreen: () => WydSettings.toggleFullscreen(),
     installed: WydSettings.installed,
@@ -390,7 +391,10 @@ async function start() {
         const frame = () => {
           try {
             if (Module._wyd_tick_client() < 0) throw new Error("Falha no tick");
-            if (WydDevice.mobile) WydPad.frame();
+            if (WydDevice.mobile) {
+              WydPad.frame();
+              if (clientEvidence.frames % 5 === 0) WydMobileHud.vitals();
+            }
             if (clientEvidence.frames++ === 0) Loader.done();
             if (clientEvidence.frames % 15 === 1) {
               if (autoServer) {
