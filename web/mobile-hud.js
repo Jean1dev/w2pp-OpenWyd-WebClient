@@ -363,10 +363,12 @@ window.WydMobileHud = (() => {
     // Aberto pela Tela de Início: já não há barra do navegador para esconder.
     full.hidden = options.installed === true;
     const kb = button({ label: "⌨", title: "Teclado" }, null, () => openKeyboard());
+    kb.classList.add("wyd-hud-game-only");
     const collapse = button({ label: "‹›", title: "Mostrar ou esconder os botões" }, () => {
       window.WydPad.stop();
       root.classList.toggle("wyd-hud-collapsed");
     });
+    collapse.classList.add("wyd-hud-game-only");
     top.append(full, kb);
     if (options.settings) top.append(options.settings);
     top.append(collapse);
@@ -448,5 +450,5 @@ window.WydMobileHud = (() => {
     if (document.activeElement === keyboard && state.textActive === 0) closeKeyboard();
   }
 
-  return { attach, update, vitals, sendKey, onMiss, onCanvasTap, openKeyboard, evidence, keys: { WINDOWS, QUICK, SKILLS, PAGE, ESC, ENTER } };
+  return { attach, update, vitals, sendKey, onMiss, onCanvasTap, openKeyboard, closeKeyboard, evidence, keys: { WINDOWS, QUICK, SKILLS, PAGE, ESC, ENTER } };
 })();

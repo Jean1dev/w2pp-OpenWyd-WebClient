@@ -98,7 +98,7 @@ func newPortalGate(cfg *config.Config, next http.Handler, log *slog.Logger) *por
 	a := cfg.PortalAuth
 	return &portalGate{
 		key:   []byte(a.TicketSecret),
-		login: strings.TrimSuffix(a.URL, "/") + "/jogar",
+		login: portalLoginURL(a),
 		ttl:   a.SessionTTL.Std(),
 		// Plain HTTP only in local development; browsers drop Secure cookies there.
 		secure:   !cfg.AllowInsecure,
@@ -109,6 +109,11 @@ func newPortalGate(cfg *config.Config, next http.Handler, log *slog.Logger) *por
 		seen:     map[string]time.Time{},
 		handoffs: map[string]handoff{},
 	}
+}
+
+// portalLoginURL is the portal page that logs the player in and posts a ticket back.
+func portalLoginURL(a *config.PortalAuth) string {
+	return strings.TrimSuffix(a.URL, "/") + "/jogar"
 }
 
 func (p *portalGate) ServeHTTP(w http.ResponseWriter, r *http.Request) {

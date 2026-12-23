@@ -1,9 +1,9 @@
 "use strict";
 // Cliente WYD conectado: o runtime original fala CPSock pelo gateway do operador.
 // A página só entrega o endpoint e a versão de protocolo lidos de /config.json.
-// Conta, senha e PIN são digitados na interface do jogo; nada é gravado no
-// navegador, na URL ou no console por esta página. Apenas assets do jogo
-// podem ser persistidos pelo carregador em IndexedDB.
+// Senha e PIN são digitados no jogo ou, no celular, no formulário de login.js;
+// nunca são gravados no navegador, na URL ou no console por esta página. Só os
+// assets do jogo (IndexedDB) e o nome da conta (login.js) ficam guardados.
 const canvas = document.getElementById("canvas");
 const statusEl = document.getElementById("status");
 const identityEl = document.getElementById("identity");
@@ -29,7 +29,7 @@ const Loader = (() => {
     "Clique no chão para andar.",
     "Música, efeitos, resolução e tela cheia ficam no botão de configurações, no canto da tela.",
     "Depois do primeiro acesso, os dados do jogo ficam guardados no navegador.",
-    "Conta, senha e PIN são digitados só na tela do jogo; a página não os guarda."
+    "A senha e o PIN nunca são guardados pela página."
   ];
   const mb = bytes => (bytes / MIB).toLocaleString("pt-BR", { maximumFractionDigits: 0 });
   const eta = s => s < 60 ? `${Math.max(1, Math.ceil(s))} s` : `${Math.ceil(s / 60)} min`;
@@ -183,6 +183,7 @@ function probe() {
       humanHp: call("_wyd_field_myhuman_hp"), humanMaxHp: call("_wyd_field_myhuman_max_hp")
     },
     textInputActive: call("_wyd_text_input_active"),
+    login: WydDevice.mobile ? { ...WydLogin.evidence } : null,
     touch: WydDevice.mobile ? { ...WydTouch.evidence, ...WydMobileHud.evidence, pad: { ...WydPad.evidence, ...WydPad.state() } } : null,
     webgl2: call("_wyd_d3d9_is_webgl2"),
     glErrorTotal: call("_wyd_d3d9_gl_error_total"),
@@ -386,6 +387,11 @@ async function start() {
       WydSettings.afterBoot();
       call("_wyd_d3d9_set_debug_flags", 0);
       wireInput();
+      if (WydDevice.mobile) {
+        // O painel original deixa o campo da conta ativo; o teclado do jogo não
+        // pode ficar aberto por trás do formulário.
+        WydLogin.attach({ call, canvas, portalUrl: cfg.portalLogin, onOpen: () => WydMobileHud.closeKeyboard() });
+      }
       canvas.focus();
       // Com um único servidor, a lista é pulada e o painel de login abre direto
       // (patch 0025). -1: não se aplica; null: runtime sem a exportação.
@@ -402,10 +408,12 @@ async function start() {
           }
           if (clientEvidence.frames++ === 0) Loader.done();
           if (clientEvidence.frames % 15 === 1) {
+            let skipped = 0;
             if (autoServer) {
               const result = call("_wyd_selectserver_auto");
               if (result === 1) clientEvidence.autoServer = (clientEvidence.autoServer ?? 0) + 1;
               if (result === null || result === -1) autoServer = false;
+              skipped = result;
               if (result === 1 && clientEvidence.autoLogin === undefined) {
                 clientEvidence.autoLogin = "pending";
                 fetchPortalLogin().then(login => {
@@ -422,6 +430,7 @@ async function start() {
                 : -1;
               if (result !== 0 || ++loginTries >= 20) {
                 clientEvidence.autoLogin = result === 1 ? "sent" : "failed";
+                if (result === 1) WydLogin.automaticSent();
                 portalLogin = null;
               }
             }
@@ -430,6 +439,7 @@ async function start() {
             if (WydDevice.mobile) {
               WydMobileHud.update({ inField: clientEvidence.probe.field.hasMyHuman === 1,
                 textActive: clientEvidence.probe.textInputActive });
+              WydLogin.update({ state: clientEvidence.probe.state, skipped, automatic: clientEvidence.autoLogin === "pending" });
             }
           }
           requestAnimationFrame(frame);
