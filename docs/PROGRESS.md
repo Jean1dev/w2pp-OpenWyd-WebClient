@@ -35,7 +35,7 @@ Atualização: 02/10/2026. O cliente web, via gateway próprio, faz no tm-server
    - operador: o `Config.bin` do dataset traz música 0, então o jogador entra sem música; decidir se a página define um padrão;
    - leitura do pacote do IndexedDB: um contador de tempo ficaria parado (a leitura bloqueia a página); em seu lugar, um aviso fixo de espera, verificado com o pacote real em Chromium e Firefox ([evidência](evidence/07-web/2026-10-06-real-package.md#revisão-de-06102026-noite-aviso-na-leitura-do-cache));
    - operador, no domínio público: primeiro acesso e reabertura pelo portal.
-   - 7.3 mobile ([ADR 021](decisions/021-mobile-input.md)): camada web pronta e testada com runtime falso em emulação; falta runtime real, duas sessões e aparelhos reais (Android/Chrome e iPhone/Safari). Fase 4 ([ADR 022](decisions/022-runtime-viewport.md)) concluída: o modo Optimized do runtime dá widescreen sem patch C++ e está disponível como `?view=wide`; a UI não cresce além de 100%; o toque curto foi corrigido (segurava o botão por zero quadros). Em 22/12 o modo largo virou padrão no celular, com direcional e botão de ataque ([ADR 023](decisions/023-mobile-pad.md)), e barras próprias de HP/MP/EXP ([ADR 024](decisions/024-mobile-vitals.md)). O primeiro teste em iPhone confirmou a tela larga e as barras e gerou três correções ([ADR 025](decisions/025-mobile-device-fixes.md)). Login por formulário HTML no celular quando não há login automático ([ADR 026](decisions/026-mobile-login.md)). Falta testar tudo no aparelho real.
+   - 7.3 mobile ([ADR 021](decisions/021-mobile-input.md)): camada web pronta e testada com runtime falso em emulação; falta runtime real, duas sessões e aparelhos reais (Android/Chrome e iPhone/Safari). Fase 4 ([ADR 022](decisions/022-runtime-viewport.md)) concluída: o modo Optimized do runtime dá widescreen sem patch C++ e está disponível como `?view=wide`; a UI não cresce além de 100%; o toque curto foi corrigido (segurava o botão por zero quadros). Em 22/12 o modo largo virou padrão no celular, com direcional e botão de ataque ([ADR 023](decisions/023-mobile-pad.md)), e barras próprias de HP/MP/EXP ([ADR 024](decisions/024-mobile-vitals.md)). O primeiro teste em iPhone confirmou a tela larga e as barras e gerou três correções ([ADR 025](decisions/025-mobile-device-fixes.md)). Login por formulário HTML no celular quando não há login automático ([ADR 026](decisions/026-mobile-login.md)) e teclado próprio do PIN ([ADR 027](decisions/027-mobile-pin-pad.md)). Falta testar tudo no aparelho real.
 6. Servidor ([ADR 019](decisions/019-duplicate-login-and-whisper.md)):
    - sussurro (nome de quem envia, espaço contra o corte do `&String[1]`, `/r`): [PR #374](https://github.com/Jean1dev/w2pp-OpenWYD/pull/374), `patches/server/0008`;
    - login duplicado como o original (derruba e salva a sessão antiga; a nova recebe `0x011D`/`0x011C` e tenta de novo): [PR #375](https://github.com/Jean1dev/w2pp-OpenWYD/pull/375), `patches/server/0009`;
@@ -1367,3 +1367,14 @@ Estados permitidos: Pendente, Em andamento, Bloqueada (motivo específico), Vali
   - Sem patch C++ novo; `check_public_exports` com o runtime já compilado (patches 0001–0036): 0 problemas.
 - **Não executado:** login real pelo formulário, servidor e aparelho.
 - **Próximo passo:** no iPhone, abrir pelo ícone, entrar pelo formulário, errar a senha de propósito, sair e voltar, e testar "Entrar pelo site".
+
+## Sessão de 23/12/2026 — teclado do PIN no celular
+
+- **Decisão:** [ADR 027](decisions/027-mobile-pin-pad.md), pedido do dono do projeto ([issue #53](https://github.com/Jean1dev/w2pp-OpenWyd-WebClient/issues/53)).
+- **Arquivos:** novos `web/pin.js`, `web/pin.css` e `patches/openwyd/0037-selchar-pin-pad.patch`; `web/client.js`, `web/client.html`, `web/login.js`, `web/login.css`, `tools/verify_mobile_ui.mjs` (parte `pin`), ADR 027.
+- **Comandos e resultados:**
+  - `verify_mobile_ui.mjs`: 188/188 (controles 130, login 32, PIN 24, desktop 2; runtime falso, emulação Chromium).
+  - `settings:ui` 26, `loading:ui` 33 e `chat:ui` 24 verificações, sem falha em Chromium. A parte Firefox não rodou: navegador ausente no ambiente.
+  - Build real do runtime com os patches 0001–0037: 0 símbolos indefinidos; `check_public_exports`: 0 problemas.
+- **Não executado:** PIN real, servidor e aparelho.
+- **Próximo passo:** no iPhone, errar o PIN uma vez, acertar, sair e voltar; abrir o teclado original pelo link.

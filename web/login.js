@@ -275,5 +275,5 @@ window.WydLogin = (() => {
     window.addEventListener("pagehide", () => { ui.password.value = ""; });
   }
 
-  return { attach, update, automaticSent, evidence };
+  return { attach, update, automaticSent, gameMessage, evidence };
 })();

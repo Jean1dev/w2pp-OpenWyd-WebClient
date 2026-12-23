@@ -1,0 +1,49 @@
+PIN pad for the phone page (ADR 027): the original pad is too small for a
+thumb. wyd_selchar_pin_state tells the page when the pad waits for the PIN and
+wyd_selchar_pin_submit presses the original buttons, so the scene validates,
+sends 0x0FDE and clears the digits itself. The harness helper
+(wyd_debug_selchar_pin) stays out of the public build.
+
+diff --git a/webclient/client-wasm/compat/src/wyd_client_entry.cpp b/webclient/client-wasm/compat/src/wyd_client_entry.cpp
+--- a/webclient/client-wasm/compat/src/wyd_client_entry.cpp
++++ b/webclient/client-wasm/compat/src/wyd_client_entry.cpp
+@@ -1498,3 +1498,39 @@
+   list->m_bSelectEnable = on ? 0 : 1;
+   return 1;
+ }
++
++// ---- PIN pad (ADR 027) ----
++// What the original PIN pad is waiting for: 0 nothing (hidden, unlocked or in
++// the PIN change steps, which stay in the original pad), 1 the PIN, 2 the
++// server's answer. Read-only.
++extern "C" WYD_EXPORT int wyd_selchar_pin_state() {
++  TMSelectCharScene* scene = WydSelectCharScene();
++  if (!scene || !scene->m_pAccountLockDlg) return 0;
++  if (g_AccountLock == 2) return 2;
++  return g_AccountLock == 0 && scene->m_pAccountLockDlg->IsVisible() ? 1 : 0;
++}
++
++// Types the PIN on the original shuffled pad (buttons 66437..66446 show
++// keybuf[]) and presses its OK (66433), as the player's clicks do; the scene
++// sends 0x0FDE and clears the digits, and the server decides. Only while the
++// pad is open. Returns 1 when it was sent, 0 otherwise.
++extern "C" WYD_EXPORT int wyd_selchar_pin_submit(const char* pin) {
++  if (!pin || wyd_selchar_pin_state() != 1) return 0;
++  TMSelectCharScene* scene = WydSelectCharScene();
++  const size_t len = std::strlen(pin);
++  if (len < 4 || len > 6) return 0;
++  int buttons[6];
++  for (size_t i = 0; i < len; ++i) {
++    buttons[i] = -1;
++    for (int b = 0; b < 10; ++b) {
++      if (scene->keybuf[b] == pin[i] - '0') buttons[i] = b;
++    }
++    if (buttons[i] < 0) return 0;
++  }
++  std::memset(scene->keypass, 0, sizeof(scene->keypass));
++  for (size_t i = 0; i < len; ++i) scene->OnControlEvent(66437 + buttons[i], 0);
++  scene->OnControlEvent(66433, 0);
++  volatile int* scrub = buttons;
++  for (int i = 0; i < 6; ++i) scrub[i] = 0;
++  return g_AccountLock == 2 ? 1 : 0;
++}

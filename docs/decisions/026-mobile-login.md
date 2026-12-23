@@ -27,4 +27,4 @@ Formulário HTML (`web/login.js`, `web/login.css`), só no layout mobile, aprova
 
 - *Hipótese:* o iOS oferece salvar e preencher a senha no app da Tela de Início. O domínio do jogo é diferente do portal, então a senha salva lá não aparece sozinha.
 - *Hipótese:* "Entrar pelo site" pode abrir o portal numa janela separada no iPhone e não voltar para o app.
-- O PIN continua no teclado original ([issue #53](https://github.com/Jean1dev/w2pp-OpenWyd-WebClient/issues/53)).
+- O PIN ganhou teclado próprio na [ADR 027](027-mobile-pin-pad.md).

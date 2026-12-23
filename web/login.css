@@ -50,5 +50,5 @@
 
 /* Os botões que digitam no jogo agiriam no painel escondido; com o teclado
    aberto, a barra do topo ficaria sobre os campos. */
-:root[data-login] :is(.wyd-hud-system, .wyd-hud-game-only),
+:root:is([data-login], [data-pin]) :is(.wyd-hud-system, .wyd-hud-game-only),
 :root[data-login-compact] .wyd-hud-top { display: none; }
