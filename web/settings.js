@@ -245,11 +245,28 @@ window.WydSettings = (() => {
     }
   }
 
+  // O tamanho lógico fica fixo depois do boot. Em retrato, a barra de status ou
+  // a do navegador entra na conta e sobra faixa preta ao girar: espera a
+  // paisagem (o aviso de girar já cobre a tela) para medir.
+  function whenMeasurable(run) {
+    const landscape = () => window.innerWidth > window.innerHeight;
+    if (!MOBILE || !WIDE || landscape()) return run();
+    const timer = setInterval(() => {
+      if (!landscape()) return;
+      clearInterval(timer);
+      // O iOS ainda ajusta a janela logo depois de girar.
+      setTimeout(() => whenMeasurable(run), 300);
+    }, 100);
+  }
+
   // Depois do onRuntimeInitialized e antes de _wyd_boot_client.
   function beforeBoot(options) {
     call = options.call;
     inField = options.inField ?? (() => false);
     if (WIDE) {
+      // A janela pode ter mudado durante o download.
+      ({ width: canvas.width, height: canvas.height } = wideSize());
+      layout();
       // Antes do boot: NewApp lê o viewport do modo Optimized no lugar do canvas.
       wideActive = call("_wyd_configure_optimized_view", 1, 0, canvas.width, canvas.height,
         canvas.width, canvas.height, WIDE_UI_PERCENT, 100) === 1;
@@ -587,5 +604,5 @@ window.WydSettings = (() => {
     return ui.details;
   }
 
-  return { applyBeforeBoot, beforeBoot, afterBoot, snapshot, toggleFullscreen, panelElement, layout, installed: INSTALLED };
+  return { applyBeforeBoot, whenMeasurable, beforeBoot, afterBoot, snapshot, toggleFullscreen, panelElement, layout, installed: INSTALLED };
 })();

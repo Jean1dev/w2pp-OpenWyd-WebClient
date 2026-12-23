@@ -367,80 +367,84 @@ async function start() {
     },
     onRuntimeInitialized() {
       clearInterval(cacheWatch);
-      try {
-        clientEvidence.ready = true;
-        clientEvidence.assetPreload = {
-          fromCache: Module.preloadResults?.["openwyd_assets.data"]?.fromCache ?? null
-        };
-        call("_wyd_net_set_client_version", cfg.clientVersion | 0);
-        call("_wyd_renderer_set_backend", 0);
-        call("_wyd_set_field_mode", 1);
-        WydSettings.beforeBoot({ call, inField: () => call("_wyd_field_has_my_human") === 1 });
-        if (Module._wyd_boot_client(1) !== 1) throw new Error("Falha ao inicializar o cliente");
-        Module._wyd_set_game_state(SELECTSERVER_STATE);
-        WydSettings.afterBoot();
-        call("_wyd_d3d9_set_debug_flags", 0);
-        wireInput();
-        canvas.focus();
-        // Com um único servidor, a lista é pulada e o painel de login abre direto
-        // (patch 0025). -1: não se aplica; null: runtime sem a exportação.
-        let autoServer = true;
-        // Login automático: só depois do primeiro salto da lista, uma vez por página.
-        let portalLogin = null;
-        let loginTries = 0;
-        const frame = () => {
-          try {
-            if (Module._wyd_tick_client() < 0) throw new Error("Falha no tick");
-            if (WydDevice.mobile) {
-              WydPad.frame();
-              if (clientEvidence.frames % 5 === 0) WydMobileHud.vitals();
-            }
-            if (clientEvidence.frames++ === 0) Loader.done();
-            if (clientEvidence.frames % 15 === 1) {
-              if (autoServer) {
-                const result = call("_wyd_selectserver_auto");
-                if (result === 1) clientEvidence.autoServer = (clientEvidence.autoServer ?? 0) + 1;
-                if (result === null || result === -1) autoServer = false;
-                if (result === 1 && clientEvidence.autoLogin === undefined) {
-                  clientEvidence.autoLogin = "pending";
-                  fetchPortalLogin().then(login => {
-                    portalLogin = login;
-                    if (!login) clientEvidence.autoLogin = "none";
-                  });
-                }
-              }
-              if (portalLogin) {
-                // 0: o painel ainda não está pronto; tenta de novo por alguns segundos.
-                const result = typeof Module._wyd_selectserver_login === "function"
-                  ? Module.ccall("wyd_selectserver_login", "number", ["string", "string"],
-                    [portalLogin.account, portalLogin.code])
-                  : -1;
-                if (result !== 0 || ++loginTries >= 20) {
-                  clientEvidence.autoLogin = result === 1 ? "sent" : "failed";
-                  portalLogin = null;
-                }
-              }
-              clientEvidence.probe = probe();
-              identityEl.textContent = describe(clientEvidence.probe);
-              if (WydDevice.mobile) {
-                WydMobileHud.update({ inField: clientEvidence.probe.field.hasMyHuman === 1,
-                  textActive: clientEvidence.probe.textInputActive });
-              }
-            }
-            requestAnimationFrame(frame);
-          } catch (error) {
-            clientEvidence.errors.push(String(error));
-            Loader.fail("Falha ao desenhar o jogo. Tente novamente.");
-          }
-        };
-        statusEl.textContent = `Canal ${cfg.channel}`;
-        requestAnimationFrame(frame);
-      } catch (error) {
-        clientEvidence.errors.push(String(error));
-        Loader.fail("Falha ao iniciar o jogo. Tente novamente.");
-      }
+      WydSettings.whenMeasurable(boot);
     }
   };
+
+  function boot() {
+    try {
+      clientEvidence.ready = true;
+      clientEvidence.assetPreload = {
+        fromCache: Module.preloadResults?.["openwyd_assets.data"]?.fromCache ?? null
+      };
+      call("_wyd_net_set_client_version", cfg.clientVersion | 0);
+      call("_wyd_renderer_set_backend", 0);
+      call("_wyd_set_field_mode", 1);
+      WydSettings.beforeBoot({ call, inField: () => call("_wyd_field_has_my_human") === 1 });
+      if (Module._wyd_boot_client(1) !== 1) throw new Error("Falha ao inicializar o cliente");
+      Module._wyd_set_game_state(SELECTSERVER_STATE);
+      WydSettings.afterBoot();
+      call("_wyd_d3d9_set_debug_flags", 0);
+      wireInput();
+      canvas.focus();
+      // Com um único servidor, a lista é pulada e o painel de login abre direto
+      // (patch 0025). -1: não se aplica; null: runtime sem a exportação.
+      let autoServer = true;
+      // Login automático: só depois do primeiro salto da lista, uma vez por página.
+      let portalLogin = null;
+      let loginTries = 0;
+      const frame = () => {
+        try {
+          if (Module._wyd_tick_client() < 0) throw new Error("Falha no tick");
+          if (WydDevice.mobile) {
+            WydPad.frame();
+            if (clientEvidence.frames % 5 === 0) WydMobileHud.vitals();
+          }
+          if (clientEvidence.frames++ === 0) Loader.done();
+          if (clientEvidence.frames % 15 === 1) {
+            if (autoServer) {
+              const result = call("_wyd_selectserver_auto");
+              if (result === 1) clientEvidence.autoServer = (clientEvidence.autoServer ?? 0) + 1;
+              if (result === null || result === -1) autoServer = false;
+              if (result === 1 && clientEvidence.autoLogin === undefined) {
+                clientEvidence.autoLogin = "pending";
+                fetchPortalLogin().then(login => {
+                  portalLogin = login;
+                  if (!login) clientEvidence.autoLogin = "none";
+                });
+              }
+            }
+            if (portalLogin) {
+              // 0: o painel ainda não está pronto; tenta de novo por alguns segundos.
+              const result = typeof Module._wyd_selectserver_login === "function"
+                ? Module.ccall("wyd_selectserver_login", "number", ["string", "string"],
+                  [portalLogin.account, portalLogin.code])
+                : -1;
+              if (result !== 0 || ++loginTries >= 20) {
+                clientEvidence.autoLogin = result === 1 ? "sent" : "failed";
+                portalLogin = null;
+              }
+            }
+            clientEvidence.probe = probe();
+            identityEl.textContent = describe(clientEvidence.probe);
+            if (WydDevice.mobile) {
+              WydMobileHud.update({ inField: clientEvidence.probe.field.hasMyHuman === 1,
+                textActive: clientEvidence.probe.textInputActive });
+            }
+          }
+          requestAnimationFrame(frame);
+        } catch (error) {
+          clientEvidence.errors.push(String(error));
+          Loader.fail("Falha ao desenhar o jogo. Tente novamente.");
+        }
+      };
+      statusEl.textContent = `Canal ${cfg.channel}`;
+      requestAnimationFrame(frame);
+    } catch (error) {
+      clientEvidence.errors.push(String(error));
+      Loader.fail("Falha ao iniciar o jogo. Tente novamente.");
+    }
+  }
   // O file_packager marca fromCache antes de ler o IndexedDB; a leitura do
   // cache não informa progresso e bloqueia a página por vários segundos (um
   // contador ficaria parado), por isso o aviso é fixo.

@@ -127,8 +127,9 @@
 .wyd-hud-right > .wyd-hud-swap, .wyd-hud-right > .wyd-hud-page {
   right: 213px; width: 42px; height: 42px; min-width: 0; min-height: 0; border-radius: 10px; font-size: 12px;
 }
-.wyd-hud-right > .wyd-hud-swap { bottom: 58px; }
-.wyd-hud-right > .wyd-hud-page { bottom: 10px; }
+/* Acima da barra original do jogo (~50 px). */
+.wyd-hud-right > .wyd-hud-swap { bottom: 106px; }
+.wyd-hud-right > .wyd-hud-page { bottom: 58px; }
 
 /* Direcional: base fixa, o botão acompanha o polegar. */
 .wyd-stick {

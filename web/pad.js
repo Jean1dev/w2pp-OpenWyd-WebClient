@@ -48,6 +48,7 @@ window.WydPad = (() => {
   let pressed = null;         // "L" | "R"
   let cursor = { x: 0, y: 0 };
   let act = null;             // { kind, button, id, excluded }
+  let through = 0;            // quadros até o chat voltar a receber cliques
   let locked = 0;             // alvo atual: mantém enquanto for válido
   const evidence = { walks: 0, attacks: 0, casts: 0, misses: 0, blockedReleases: 0 };
 
@@ -216,7 +217,12 @@ window.WydPad = (() => {
   }
 
   function frame() {
-    if (mode === "idle" && stick === null && !wantsAct()) return;
+    if (mode === "idle" && stick === null && !wantsAct()) {
+      // Só depois de o jogo ler o botão solto; senão o chat recebe esse clique.
+      if (through > 0 && --through === 0) call("_wyd_field_set_chat_click_through", 0);
+      return;
+    }
+    through = SETTLE + 1;
     if (wait > 0) wait--;
     if (blocked()) {
       up();
@@ -290,6 +296,9 @@ window.WydPad = (() => {
 
   function begin() {
     if (mode === "idle") takeOver();
+    // O chat do jogo fica no meio do caminho: os cliques do pad o atravessam.
+    if (through === 0) call("_wyd_field_set_chat_click_through", 1);
+    through = SETTLE + 1;
   }
 
   // Aba escondida ou foco perdido: nada fica pressionado.

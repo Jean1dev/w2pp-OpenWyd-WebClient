@@ -20,7 +20,7 @@ const FAKE_RUNTIME = `
   // Mundo mínimo com as regras lidas em TMFieldScene/TMHuman/EventTranslator:
   // o hover só muda no tick, o botão vale por nível, e enquanto anda com o
   // botão segurado (moving) passar sobre alguém não ataca nem abre NPC.
-  const vit = window.vit = { score: [320, 1280, 90, 400, 119], exp: 45.678, mount: [-1, -1], hidden: 0, calls: 0 };
+  const vit = window.vit = { score: [320, 1280, 90, 400, 119], exp: 45.678, mount: [-1, -1], hidden: 0, calls: 0, chatLeft: -1, through: [] };
   const world = window.world = {
     list: [], cursor: [0, 0], hover: 0, L: false, R: false, moving: false, panels: 0, slot: -1, log: [],
     at(id) { return id === 7 ? { sx: Module.canvas.width / 2, sy: Module.canvas.height / 2, x: 100, y: 100 } : world.list.find(e => e.id === id); },
@@ -64,6 +64,8 @@ const FAKE_RUNTIME = `
     _wyd_field_my_mount_hp: w => vit.mount[w],
     _wyd_field_set_vitals_hidden: h => { vit.hidden = h; vit.calls++; return 1; },
     _wyd_field_human_name: () => 0,
+    _wyd_field_set_chat_left: x => { vit.chatLeft = x; return 1; },
+    _wyd_field_set_chat_click_through: on => { vit.through.push(on); return 1; },
     _wyd_field_myhuman_id: () => 7,
     _wyd_field_myhuman_x: () => 100, _wyd_field_myhuman_y: () => 100,
     _wyd_field_human_screen: (id, w) => { const e = world.at(id); return e ? (w ? e.sy : e.sx) : -1; },
@@ -319,6 +321,13 @@ for (const deviceName of ['Pixel 7', 'iPhone 14']) {
   check(`${deviceName}: HP baixo, montaria e números grandes cabem`, s.low && s.mount && s.mountText === '12000/30000' && !s.cut
     && s.expText === '99.99%' && s.mpText === '0/0', JSON.stringify(s));
 
+  // 7a2. Chat do jogo ao lado do direcional (ADR 025).
+  s = await page.evaluate(() => {
+    const k = document.querySelector('.wyd-stick').getBoundingClientRect(), c = Module.canvas.getBoundingClientRect();
+    return { chat: vit.chatLeft * c.width / Module.canvas.width + c.left, stick: k.right };
+  });
+  check(`${deviceName}: chat começa depois do direcional`, s.chat > s.stick && s.chat < s.stick + 15, JSON.stringify(s));
+
   // 7b. Nada sobreposto nem fora da tela, também na altura do Safari com abas.
   for (const size of [landscape, { width: 750, height: 285 }]) {
     await page.setViewportSize(size);
@@ -384,6 +393,13 @@ for (const deviceName of ['Pixel 7', 'iPhone 14']) {
   await setWorld([], 1 << 7);
   await hold(stick, 40, 0, 300);
   check(`${deviceName}: com janela aberta o direcional não clica`, (await mouse()).length === 0);
+
+  // Os cliques do pad atravessam o chat, que volta ao normal depois.
+  await setWorld([]);
+  await page.evaluate(() => { vit.through.length = 0; });
+  await hold(stick, 0, 40, 300);
+  s = await page.evaluate(() => [...vit.through]);
+  check(`${deviceName}: chat só deixa passar cliques enquanto o pad age`, s.join() === '1,0', s.join());
 
   // Ataque: ignora o NPC mais perto, escolhe o monstro mais próximo.
   await setWorld([npc(1001, W / 2 + 40, H / 2), mob(1002, W / 2 + 150, H / 2, 105), mob(1003, W / 2 - 100, H / 2, 98)]);
@@ -507,6 +523,19 @@ for (const deviceName of ['Pixel 7', 'iPhone 14']) {
     sel: document.getElementById('wyd-layout').value }));
   check(`${deviceName}: preferência salva "desktop"`, s.ui === null && s.src === 'saved' && s.sel === 'desktop', JSON.stringify(s));
   await page.evaluate(() => localStorage.removeItem('wyd.layout.v1'));
+
+  // 11a. Aberto em retrato, com a barra de status fora da janela (iPhone pelo
+  // ícone): espera girar e mede a tela em paisagem, sem faixa preta.
+  await page.setViewportSize({ width: landscape.height, height: landscape.width - 62 });
+  await page.goto(base);
+  await sleep(700);
+  s = await page.evaluate(() => fake.bootCanvas);
+  check(`${deviceName}: em retrato espera girar`, s === null, JSON.stringify(s));
+  await page.setViewportSize(landscape);
+  await ready(page);
+  s = await page.evaluate(() => ({ boot: fake.bootCanvas, w: Module.canvas.getBoundingClientRect().width, vw: innerWidth }));
+  check(`${deviceName}: depois de girar ocupa a tela toda`, Math.abs(s.w - s.vw) <= 4
+    && Math.abs(s.boot[0] / 480 - landscape.width / landscape.height) < 0.01, JSON.stringify(s));
 
   // 11b. Escolha 4:3 no painel, e runtime sem o modo largo.
   await page.goto(base);
