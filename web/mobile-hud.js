@@ -44,6 +44,9 @@ window.WydMobileHud = (() => {
   let keyboard = null;
   let ui = null;
   let inFieldNow = null;
+  // O campo do jogo já esteve ativo desde que o teclado abriu? Até lá, espera.
+  let fieldSeen = false, openedAt = 0;
+  const FIELD_WAIT_MS = 1000;
   const evidence = { keys: 0, chars: 0, keyboardOpens: 0 };
 
   function sendKey(k) {
@@ -82,8 +85,20 @@ window.WydMobileHud = (() => {
   function openKeyboard() {
     if (!keyboard) return;
     resetField();
+    fieldSeen = textActive();
+    openedAt = performance.now();
     keyboard.focus({ preventScroll: true });
     evidence.keyboardOpens++;
+  }
+
+  // Botão ⌨: sem um campo de texto do jogo não há onde digitar (as letras
+  // virariam atalhos), então abre o chat antes, como o Enter.
+  function openTyping() {
+    if (!textActive()) {
+      if (inFieldNow !== true) return onMiss("keyboard");
+      sendKey(ENTER);
+    }
+    openKeyboard();
   }
 
   function closeKeyboard() {
@@ -271,7 +286,7 @@ window.WydMobileHud = (() => {
 
   // Sem alvo ou slot vazio: o botão avisa.
   function onMiss(kind) {
-    const b = kind === "attack" ? ui?.attack : ui?.lastSkill;
+    const b = kind === "attack" ? ui?.attack : kind === "keyboard" ? ui?.kb : ui?.lastSkill;
     if (!b) return;
     b.classList.add("wyd-hud-miss");
     setTimeout(() => b.classList.remove("wyd-hud-miss"), 250);
@@ -362,7 +377,7 @@ window.WydMobileHud = (() => {
     const full = button({ label: "⛶", title: "Tela cheia" }, null, () => options.toggleFullscreen?.());
     // Aberto pela Tela de Início: já não há barra do navegador para esconder.
     full.hidden = options.installed === true;
-    const kb = button({ label: "⌨", title: "Teclado" }, null, () => openKeyboard());
+    const kb = button({ label: "⌨", title: "Teclado" }, null, openTyping);
     kb.classList.add("wyd-hud-game-only");
     const collapse = button({ label: "‹›", title: "Mostrar ou esconder os botões" }, () => {
       window.WydPad.stop();
@@ -402,7 +417,10 @@ window.WydMobileHud = (() => {
     swap.classList.add("wyd-hud-swap");
     const page = button(PAGE);
     page.classList.add("wyd-hud-page");
-    right.append(swap, page);
+    const auto = button({ label: "Auto", title: "Ataque automático" }, null, () => window.WydAuto.press());
+    auto.id = "wyd-auto-btn";
+    auto.classList.add("wyd-hud-auto");
+    right.append(swap, page, auto);
 
     const stick = buildStick();
 
@@ -416,7 +434,7 @@ window.WydMobileHud = (() => {
     vitalsUi.bars.mount.bar.hidden = true;
     root.append(vitalsUi.box, top, right, stick, system);
     document.body.append(root);
-    ui = { root, attack, stick, lastSkill: null, vitals: vitalsUi };
+    ui = { root, attack, stick, kb, lastSkill: null, vitals: vitalsUi };
   }
 
   function attach(options) {
@@ -447,7 +465,9 @@ window.WydMobileHud = (() => {
       if (!field) window.WydPad.stop();
     }
     // O jogo fechou o campo (Enter enviou, Esc): fecha o teclado também.
-    if (document.activeElement === keyboard && state.textActive === 0) closeKeyboard();
+    if (document.activeElement !== keyboard) return;
+    if (state.textActive === 1) fieldSeen = true;
+    else if (state.textActive === 0 && (fieldSeen || performance.now() - openedAt > FIELD_WAIT_MS)) closeKeyboard();
   }
 
   return { attach, update, vitals, sendKey, onMiss, onCanvasTap, openKeyboard, closeKeyboard, evidence, keys: { WINDOWS, QUICK, SKILLS, PAGE, ESC, ENTER } };

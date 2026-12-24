@@ -124,12 +124,14 @@
 .wyd-arc-s3 { right: 80px; bottom: 149px; }
 .wyd-arc-s4 { right: 31px; bottom: 159px; }
 .wyd-hud-right:not(.wyd-hud-set2) > [data-set="2"], .wyd-hud-right.wyd-hud-set2 > [data-set="1"] { display: none; }
-.wyd-hud-right > .wyd-hud-swap, .wyd-hud-right > .wyd-hud-page {
+.wyd-hud-right > .wyd-hud-swap, .wyd-hud-right > .wyd-hud-page, .wyd-hud-right > .wyd-hud-auto {
   right: 213px; width: 42px; height: 42px; min-width: 0; min-height: 0; border-radius: 10px; font-size: 12px;
 }
 /* Acima da barra original do jogo (~50 px). */
 .wyd-hud-right > .wyd-hud-swap { bottom: 106px; }
 .wyd-hud-right > .wyd-hud-page { bottom: 58px; }
+.wyd-hud-right > .wyd-hud-auto { bottom: 154px; }
+.wyd-hud-right > .wyd-hud-auto[aria-pressed="true"] { background: rgba(52, 122, 60, .85); border-color: #a5e08f; }
 
 /* Direcional: base fixa, o botão acompanha o polegar. */
 .wyd-stick {
