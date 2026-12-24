@@ -1,0 +1,63 @@
+/* Seleção de personagem do layout mobile (web/select.js, ADR 029). O meio fica
+   livre para a cena 3D do jogo; cores da tela de carregamento, sem imagens. */
+.wyd-select {
+  position: fixed; left: 0; right: 0; top: var(--wyd-select-top, 0px); height: var(--wyd-select-height, 100dvh); z-index: 15;
+  box-sizing: border-box; display: flex; justify-content: space-between; touch-action: manipulation;
+  padding: calc(env(safe-area-inset-top) + 6px) calc(env(safe-area-inset-right) + 10px)
+    calc(env(safe-area-inset-bottom) + 6px) calc(env(safe-area-inset-left) + 10px);
+  color: #efe6d2; font: 13px/1.3 system-ui, sans-serif;
+}
+.wyd-select [hidden], .wyd-select[hidden] { display: none; }
+.wyd-select-side {
+  box-sizing: border-box; min-height: 0; display: flex; flex-direction: column; gap: 5px; padding: 8px;
+  overflow-y: auto; overscroll-behavior: contain;
+  background: rgba(16, 14, 10, .78); border: 1px solid rgba(226, 191, 104, .4); border-radius: 12px;
+}
+.wyd-select-left { width: clamp(196px, 30%, 250px); }
+.wyd-select-right { width: clamp(208px, 32%, 270px); }
+.wyd-select button { font: 600 13px system-ui, sans-serif; color: #e2cf9c; touch-action: manipulation; }
+.wyd-select button:focus-visible { outline: 2px solid #fff3cf; outline-offset: 1px; }
+.wyd-select button:disabled { opacity: .55; }
+
+.wyd-select-list { display: flex; flex-direction: column; gap: 5px; }
+.wyd-select .wyd-select-item {
+  min-height: 46px; padding: 3px 10px; display: flex; flex-direction: column; justify-content: center; text-align: left;
+  background: rgba(29, 25, 16, .85); border: 1px solid rgba(143, 111, 44, .7); border-radius: 8px; overflow: hidden;
+}
+.wyd-select-item b { font-size: 15px; color: #f6eed8; }
+.wyd-select-item span { font-weight: 400; font-size: 12px; color: #cfc4a8; }
+.wyd-select-item b, .wyd-select-item span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wyd-select .wyd-select-item.wyd-select-on { background: rgba(122, 92, 34, .8); border-color: var(--gold); }
+.wyd-select-links { margin-top: auto; display: flex; justify-content: space-between; gap: 4px; }
+.wyd-select .wyd-select-link {
+  min-height: 44px; padding: 0 4px; font-size: 12px; background: none; border: 0; text-decoration: underline; text-underline-offset: 3px;
+}
+
+.wyd-select h2 { margin: 0; font: 600 19px/1.2 Georgia, "Times New Roman", serif; letter-spacing: .04em; color: var(--gold); }
+.wyd-select-subtitle, .wyd-select-message { margin: 0; color: #cfc4a8; }
+.wyd-select-details { margin: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px 8px; }
+.wyd-select-details div { min-width: 0; display: flex; flex-direction: column; }
+.wyd-select-details .wyd-select-wide { grid-column: span 2; flex-direction: row; justify-content: space-between; gap: 6px; }
+.wyd-select-details .wyd-select-full { grid-column: 1 / -1; }
+.wyd-select-details dt { color: #b3a988; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wyd-select-details dd { margin: 0; font-weight: 600; color: #f6eed8; font-variant-numeric: tabular-nums; }
+.wyd-select-message:empty, .wyd-select-creating :is(h2, .wyd-select-subtitle, .wyd-select-details) { display: none; }
+.wyd-select-message.wyd-select-error { color: #f2a48e; }
+.wyd-select .wyd-select-main {
+  flex: none; height: 50px; margin-top: auto; font-size: 18px; color: #1c160a;
+  background: linear-gradient(#ecd08a, #b38c3c); border: 1px solid #f3dca0; border-radius: 8px;
+}
+.wyd-select-right > .wyd-select-main { position: sticky; bottom: 0; }
+
+.wyd-select-creating .wyd-select-right { align-self: flex-start; max-height: 100%; }
+.wyd-select-form { display: flex; flex-direction: column; gap: 6px; }
+.wyd-select-form label { font-weight: 600; color: #cfc4a8; }
+/* 16px: abaixo disso o iOS dá zoom no campo (ver login.css). */
+.wyd-select-form input {
+  width: 100%; height: 46px; box-sizing: border-box; padding: 0 12px; font: 16px system-ui, sans-serif; color: #f6eed8;
+  background: #100e0a; border: 1px solid var(--gold-deep); border-radius: 8px; -webkit-user-select: text; user-select: text;
+}
+.wyd-select-form input:focus { outline: 2px solid var(--gold); }
+
+:root[data-select] :is(.wyd-hud-system, .wyd-hud-game-only) { display: none; }
+:root[data-select] .wyd-hud-top { left: 50%; }

@@ -112,6 +112,7 @@ const FAKE_RUNTIME = `
       _wyd_selchar_pin_state: () => L.state !== 5 ? 0 : L.lock === 0 ? 1 : L.lock === 2 ? 2 : 0,
       _wyd_selchar_pin_submit: () => {},
       ccall: (name, ret, types, args) => {
+        if (name === 'wyd_selchar_create') return window.sel.create(...args);
         if (name === 'wyd_selchar_pin_submit') {
           if (L.lock !== 0) return 0;
           (L.pins ??= []).push(latin1(args[0]));
@@ -124,6 +125,39 @@ const FAKE_RUNTIME = `
         L.message = 'Conectando ao servidor';
         return 1;
       }
+    });
+  }
+  // Seleção (TMSelectCharScene): a cena mostra os painéis de novo a cada troca de
+  // vista, a câmera de abertura atrasa a escolha e o servidor responde depois.
+  if (window.fakeSelect) {
+    const C = window.sel = { view: 1, chars: [
+      { name: 'Aventura', cls: 0, level: 118, exp: '4611686018427387904' }, null,
+      { name: 'Arqueira', cls: 3, level: 9, exp: '1500' }, null],
+      camera: true, picked: -1, hidden: 0, flashes: 0, log: [],
+      create(cls, name) {
+        C.log.push('create:' + cls + ':' + name);
+        if (C.refuse) { login.message = C.refuse; return 0; }
+        return 1;
+      },
+      go(view) { C.view = view; C.picked = -1; C.hidden = 0; }
+    };
+    const str = t => { Module.HEAPU8.set([...t].map(c => c.charCodeAt(0)).concat(0), 512); return 512; };
+    const NAMES = ['TransKnight', 'Foema', 'BeastMaster', 'Huntress', 'Celestial'];
+    const tick = Module._wyd_tick_client;
+    Object.assign(Module, {
+      _wyd_tick_client: () => { if (login.state === 5 && C.view && !C.hidden) C.flashes++; return tick(); },
+      _wyd_selchar_view: () => login.state === 5 && login.lock === 1 ? C.view : 0,
+      _wyd_selchar_set_hidden: h => { if (C.hidden !== h) C.log.push('hidden:' + h); C.hidden = h; return 1; },
+      _wyd_selchar_name: i => str(C.chars[i]?.name ?? ''),
+      _wyd_selchar_class: i => C.chars[i]?.cls ?? -1,
+      _wyd_selchar_level: i => C.chars[i]?.level ?? 0,
+      _wyd_selchar_score: (i, f) => [12345, 1, 6789, 1, 210, 40, 95, 130][f],
+      _wyd_selchar_class_name: c => str(NAMES[c] ?? ''),
+      _wyd_selchar_info: (i, w) => str(['Armia', '1234567', C.chars[i].exp, 'Confian\xe7a', 'Trans', 'Espada_M\xe1gica', 'Outros', '10', '20', '30', '255'][w]),
+      _wyd_selchar_pick: i => { if (C.camera) return 0; if (C.picked !== i) C.log.push('pick:' + i); C.picked = i; return 1; },
+      _wyd_selchar_open_create: o => { C.go(o ? 2 : 1); return 1; },
+      _wyd_selchar_enter: i => { C.log.push('enter:' + i); return C.notReady ? 0 : 1; },
+      _wyd_selchar_leave: () => { login.box = 65796; return 1; }
     });
   }
   setTimeout(() => Module.onRuntimeInitialized(), 0);
@@ -200,7 +234,7 @@ function toScreen(box, boot, lx, ly) {
 }
 
 const browser = await chromium.launch({ headless: true });
-// Partes independentes, para rodar em paralelo: --part=controls|login|pin|auto|desktop.
+// Partes independentes, para rodar em paralelo: --part=controls|login|pin|select|auto|desktop.
 const part = process.argv.find(a => a.startsWith('--part='))?.slice(7);
 const phones = name => !part || part === name ? ['Pixel 7', 'iPhone 14'] : [];
 
@@ -901,6 +935,142 @@ for (const deviceName of phones('pin')) {
   await context.close();
 }
 
+// 12e. Seleção de personagem (ADR 029).
+for (const deviceName of phones('select')) {
+  console.log(`\n# seleção de personagem — ${deviceName}`);
+  const d = devices[deviceName];
+  const view = { width: d.viewport.height, height: d.viewport.width };
+  const context = await browser.newContext({ ...d, viewport: view, screen: view });
+  const page = await context.newPage();
+  page.setDefaultTimeout(5000);
+  const errors = [];
+  page.on('pageerror', e => errors.push(String(e)));
+  await page.addInitScript(() => { window.fakeLogin = window.fakeSelect = true; });
+  await page.goto(base);
+  await ready(page);
+  const until = async (fn, arg) => {
+    for (let i = 0; i < 100; i++) {
+      if (await page.evaluate(fn, arg)) return true;
+      await sleep(50);
+    }
+    return false;
+  };
+  const open = () => until(() => !document.getElementById('wyd-select').hidden);
+  const closed = () => until(() => document.getElementById('wyd-select').hidden);
+  const log = () => page.evaluate(() => sel.log.splice(0).join(' '));
+  const msg = t => until(x => document.querySelector('.wyd-select-message').textContent.includes(x), t);
+  const slots = '.wyd-select-list:not([hidden]) .wyd-select-item';
+  const main = '.wyd-select-right > .wyd-select-main';
+  const shot = async n => { if (process.env.MOBILE_SHOT) await page.screenshot({ path: `${process.env.MOBILE_SHOT}-select-${n}-${deviceName.replace(/\s/g, '')}.png` }); };
+  const layout = () => page.evaluate(() => {
+    const box = n => n.getBoundingClientRect();
+    const seen = [...document.querySelectorAll('.wyd-select button, .wyd-select input')].filter(n => n.offsetParent).map(box);
+    const [l, r] = ['left', 'right'].map(x => document.querySelector('.wyd-select-' + x));
+    const hud = [...document.querySelectorAll('.wyd-hud-top .wyd-hud-btn')].filter(n => n.offsetParent).map(box);
+    return { h: Math.min(...seen.map(b => b.height)), inside: seen.every(b => b.top >= 0 && b.bottom <= innerHeight && b.left >= 0 && b.right <= innerWidth),
+      fit: [l, r].every(x => x.scrollHeight <= x.clientHeight + 1 && x.scrollWidth <= x.clientWidth)
+        && [...r.querySelectorAll('dd')].every(n => n.scrollWidth <= n.clientWidth && box(n).right <= box(r).right - 8), middle: Math.round(box(r).left - box(l).right),
+      hud: hud.every(b => b.left >= box(l).right && b.right <= box(r).left), esc: getComputedStyle(document.querySelector('.wyd-hud-system')).display };
+  });
+  const good = s => s.h >= 44 && s.inside && s.fit && s.middle >= 180 && s.hud && s.esc === 'none';
+
+  await page.evaluate(() => { login.state = 5; login.lock = 0; });
+  await until(() => !document.getElementById('wyd-pin').hidden);
+  check(`${deviceName}: espera o PIN`, await page.locator('#wyd-select').isHidden() && await log() === '');
+  await page.evaluate(() => { login.lock = 1; });
+  check(`${deviceName}: aparece depois do PIN`, await open() && await page.locator('#wyd-pin').isHidden());
+  const names = await page.locator(slots).allTextContents();
+  check(`${deviceName}: lista os quatro espaços`, names.join('|') === 'AventuraTransKnight · Nível 119|+ Criar personagemEspaço vazio|ArqueiraHuntress · Nível 10|+ Criar personagemEspaço vazio', names.join('|'));
+  const right = await page.locator('.wyd-select-right').innerText();
+  check(`${deviceName}: atributos do personagem escolhido`, ['Aventura', 'Armia', '210', '12.345', 'Confiança', 'Espada Mágica', '255', '1.234.567', '4.611.686.018.427.387.904'].every(t => right.includes(t)), right.replace(/\s+/g, ' '));
+  await log();
+  await page.evaluate(() => { sel.camera = false; });
+  check(`${deviceName}: aproxima a câmera quando a abertura termina`, await until(() => sel.picked === 0));
+  for (const h of [view.height, 285]) {
+    await page.setViewportSize({ width: h === 285 ? 667 : view.width, height: h });
+    await sleep(150);
+    const s = await layout();
+    check(`${deviceName}: lista e atributos cabem, com o meio livre (altura ${h})`, good(s), JSON.stringify(s));
+    await shot(h);
+  }
+  await page.setViewportSize(view);
+
+  await log();
+  await page.locator(slots).nth(2).tap();
+  check(`${deviceName}: tocar troca de personagem`, await log() === 'pick:2' && await page.locator('.wyd-select h2').textContent() === 'Arqueira'
+    && await page.locator('.wyd-select-list:not([hidden]) .wyd-select-on b').textContent() === 'Arqueira');
+  await page.evaluate(() => { sel.notReady = true; });
+  await page.tap(main);
+  const refusedLocal = await msg('ainda não está pronto') && !await page.isDisabled(main);
+  await page.evaluate(() => { sel.notReady = false; });
+  await log();
+  await page.tap(main);
+  check(`${deviceName}: conecta uma vez e trava à espera`, refusedLocal && await log() === 'enter:2' && await page.isDisabled(main)
+    && await page.textContent(main) === 'Conectando…' && await page.locator(slots).first().isDisabled());
+  await page.evaluate(() => { login.message = 'Falha ao entrar.'; });
+  check(`${deviceName}: recusa do servidor aparece e libera`, await msg('Falha ao entrar.') && !await page.isDisabled(main));
+  await page.evaluate(() => { login.message = ''; });
+
+  await page.locator(slots).nth(1).tap();
+  check(`${deviceName}: espaço vazio abre a criação`, await until(() => sel.view === 2) && await page.locator('#wyd-char-name').isVisible()
+    && await page.locator(slots).count() === 4 && await until(() => sel.picked === 0));
+  for (const h of [view.height, 285]) {
+    await page.setViewportSize({ width: h === 285 ? 667 : view.width, height: h });
+    await sleep(150);
+    const s = await layout();
+    check(`${deviceName}: criação cabe na tela (altura ${h})`, good(s), JSON.stringify(s));
+    await shot('criar-' + h);
+  }
+  // Teclado aberto no Android: a página encolhe.
+  await page.setViewportSize({ width: view.width, height: 180 });
+  await sleep(150);
+  const kb = await page.evaluate(() => ['#wyd-char-name', '.wyd-select-form .wyd-select-main'].every(q => document.querySelector(q).getBoundingClientRect().bottom <= innerHeight));
+  check(`${deviceName}: nome e Criar visíveis com o teclado aberto`, kb);
+  await page.setViewportSize(view);
+  await log();
+  await page.locator(slots).nth(3).tap();
+  await page.fill('#wyd-char-name', 'não');
+  await page.tap('.wyd-select-form .wyd-select-main');
+  check(`${deviceName}: nome inválido não é enviado`, await msg('4 a 12 letras') && await log() === 'pick:3');
+  await page.fill('#wyd-char-name', 'Nova-01');
+  await page.tap('.wyd-select-form .wyd-select-main');
+  const sentOnce = await log();
+  await page.evaluate(() => { login.message = 'Falha ao criar.'; });
+  check(`${deviceName}: nome recusado pelo servidor permite outro`, sentOnce === 'create:3:Nova-01' && await msg('Falha ao criar.') && !await page.isDisabled('.wyd-select-form .wyd-select-main'));
+  await page.evaluate(() => { login.message = ''; });
+  await page.tap('.wyd-select-form .wyd-select-main');
+  await page.evaluate(() => { sel.chars[1] = { name: 'Nova-01', cls: 3, level: 0, exp: '0' }; sel.go(1); });
+  check(`${deviceName}: criado volta para a lista já escolhido`, await until(() => document.querySelector('.wyd-select-on b')?.textContent === 'Nova-01') && await until(() => sel.picked === 1)
+    && await page.isEnabled(main));
+
+  await page.tap('text=Voltar ao login');
+  const under = await closed();
+  await page.evaluate(() => { login.box = 0; });
+  check(`${deviceName}: a confirmação de saída do jogo fica visível`, under && await open());
+  const flashes = await page.evaluate(() => sel.flashes);
+  await page.evaluate(() => sel.go(1));
+  await sleep(200);
+  check(`${deviceName}: os painéis originais não piscam`, await page.evaluate(() => sel.flashes) === flashes);
+  await log();
+  await page.tap('text=Excluir ou tela original');
+  const back = await closed() && /hidden:0$/.test(await log());
+  await sleep(500);
+  const kept = await page.locator('#wyd-select').isHidden() && await page.evaluate(() => sel.hidden === 0);
+  await page.evaluate(() => { login.state = 7; });
+  await sleep(600);
+  await page.evaluate(() => { login.state = 5; });
+  check(`${deviceName}: tela original disponível até o próximo login`, back && kept && await open());
+  check(`${deviceName}: lembra o último espaço usado`, await page.locator('.wyd-select-list:not([hidden]) .wyd-select-on b').textContent() === 'Arqueira');
+  const stored = await page.evaluate(() => JSON.stringify([{ ...localStorage }, clientEvidence.probe, clientProbe()]));
+  check(`${deviceName}: nomes de personagens não ficam guardados`, !/Arqueira|Nova-01/.test(stored));
+
+  await page.evaluate(() => { sel.chars = [null, null, null, null]; });
+  check(`${deviceName}: conta sem personagem convida a criar`, await until(() => /Nenhum personagem/.test(document.querySelector('.wyd-select h2').textContent)) && await page.locator(main).isHidden());
+  await page.evaluate(() => { login.state = 0; });
+  check(`${deviceName}: some ao entrar no jogo`, await closed() && await page.evaluate(() => !document.documentElement.hasAttribute('data-select')) && errors.length === 0, errors.join());
+  await context.close();
+}
+
 // 12d. Ataque automático (ADR 028).
 for (const deviceName of phones('auto')) {
   console.log(`\n# ataque automático — ${deviceName}`);
@@ -1012,7 +1182,7 @@ if (!part || part === 'desktop') {
   await ready(page);
   const s = await page.evaluate(() => ({ ui: document.documentElement.dataset.ui ?? null, boot: fake.bootCanvas,
     hud: !!document.getElementById('wyd-hud'), rotate: getComputedStyle(document.getElementById('wyd-rotate')).display,
-    kb: !!document.getElementById('wyd-keyboard') || !!document.getElementById('wyd-login') || !!document.getElementById('wyd-pin') || !!document.getElementById('wyd-auto') }));
+    kb: !!document.getElementById('wyd-keyboard') || !!document.getElementById('wyd-login') || !!document.getElementById('wyd-pin') || !!document.getElementById('wyd-auto') || !!document.getElementById('wyd-select') }));
   check('desktop: layout inalterado', s.ui === null && s.boot.join('x') === '800x600' && !s.hud && !s.kb && s.rotate === 'none', JSON.stringify(s));
   const c = await page.evaluate(() => ({ hidden: document.getElementById('chat').hidden,
     sockets: (window.__sockets || []).filter(u => /chat/i.test(u)).length }));
