@@ -184,7 +184,7 @@ function probe() {
     },
     textInputActive: call("_wyd_text_input_active"),
     login: WydDevice.mobile ? { ...WydLogin.evidence, pin: { ...WydPin.evidence } } : null,
-    touch: WydDevice.mobile ? { ...WydTouch.evidence, ...WydMobileHud.evidence, pad: { ...WydPad.evidence, ...WydPad.state() } } : null,
+    touch: WydDevice.mobile ? { ...WydTouch.evidence, ...WydMobileHud.evidence, pad: { ...WydPad.evidence, ...WydPad.state() }, auto: { ...WydAuto.evidence } } : null,
     webgl2: call("_wyd_d3d9_is_webgl2"),
     glErrorTotal: call("_wyd_d3d9_gl_error_total"),
     settings: WydSettings.snapshot()
@@ -392,6 +392,7 @@ async function start() {
         // pode ficar aberto por trás do formulário.
         WydLogin.attach({ call, canvas, portalUrl: cfg.portalLogin, onOpen: () => WydMobileHud.closeKeyboard() });
         WydPin.attach({ call, canvas, onOpen: () => WydMobileHud.closeKeyboard() });
+        WydAuto.attach({ call, sendKey: WydMobileHud.sendKey, onOpen: () => WydMobileHud.closeKeyboard() });
       }
       canvas.focus();
       // Com um único servidor, a lista é pulada e o painel de login abre direto
@@ -442,6 +443,7 @@ async function start() {
                 textActive: clientEvidence.probe.textInputActive });
               WydLogin.update({ state: clientEvidence.probe.state, skipped, automatic: clientEvidence.autoLogin === "pending" });
               WydPin.update();
+              WydAuto.update();
             }
           }
           requestAnimationFrame(frame);

@@ -1,0 +1,68 @@
+Macro setup for the phone page (ADR 028): the original "CC mode" window is too
+small for a thumb. wyd_field_auto_get reads the macro's four settings and
+wyd_field_auto_set presses the window's own buttons. The macro itself
+(TMFieldScene::GameAuto) is unchanged and the server still decides everything.
+
+diff --git a/webclient/client-wasm/compat/src/wyd_client_entry.cpp b/webclient/client-wasm/compat/src/wyd_client_entry.cpp
+--- a/webclient/client-wasm/compat/src/wyd_client_entry.cpp
++++ b/webclient/client-wasm/compat/src/wyd_client_entry.cpp
+@@ -1534,3 +1534,59 @@
+   for (int i = 0; i < 6; ++i) scrub[i] = 0;
+   return g_AccountLock == 2 ? 1 : 0;
+ }
++
++// ---- Original macro (ADR 028) ----
++// TMFieldScene::GameAuto, set up by the "CC mode" window (66817). which:
++// 0 mode (0 off, 1 physical, 2 magic, 3 buffs only), 1 position (0 chase,
++// 1 return to the start point, 2 stay), 2 HP/MP potion percent, 3 mount feed
++// percent. -1 = no character in the field. Read-only.
++extern "C" WYD_EXPORT int wyd_field_auto_get(int which) {
++  TMFieldScene* f = WydField();
++  if (!f || !f->m_pMyHuman) return -1;
++  switch (which) {
++    case 0: return g_GameAuto;
++    case 1: return f->m_AutoPostionUse;
++    case 2: return g_GameAuto_hpValue;
++    case 3: return g_GameAuto_mountValue;
++  }
++  return -1;
++}
++
++// Chooses one of the values the window's own button cycles through: puts the
++// counter one step before it and presses that button, so the scene updates its
++// state, icon and text (and records the start point) as in a player's click.
++// Returns 1 when the value is set.
++extern "C" WYD_EXPORT int wyd_field_auto_set(int which, int value) {
++  TMFieldScene* f = WydField();
++  if (!f || !f->m_pMyHuman) return 0;
++  const bool same = wyd_field_auto_get(which) == value;
++  switch (which) {
++    case 0:
++      if (value < 0 || value > 3 || !f->m_pMGameAutoBtn || !f->m_pMGameAutoBtn->m_pAltText) return 0;
++      if (same) return 1;
++      g_GameAuto = (value + 3) % 4;
++      f->OnControlEvent(B_CCMODE_DLG_MODE, 0);
++      break;
++    case 1:
++      if (value < 0 || value > 2 || !f->m_pSetType || !f->m_pSetType->m_pAltText) return 0;
++      if (same && value != 1) return 1;
++      f->m_AutoPostionUse = (value + 2) % 3;
++      f->OnControlEvent(P_CCMODE_DLG_PONT, 0);
++      break;
++    case 2:
++      if (value < 0 || value > 90 || value % 10 || !f->m_pCCModeHpSte || !f->m_pChatList) return 0;
++      if (same) return 1;
++      g_GameAuto_hpValue = value ? value - 10 : 90;
++      f->OnControlEvent(B_CCMODE_DLG_HP, 0);
++      break;
++    case 3:
++      if (value < 30 || value > 90 || value % 10 || !f->m_pCCModeMountSte || !f->m_pChatList) return 0;
++      if (same) return 1;
++      g_GameAuto_mountValue = value > 30 ? value - 10 : 90;
++      f->OnControlEvent(B_CCMODE_DLG_MOUNT, 0);
++      break;
++    default:
++      return 0;
++  }
++  return wyd_field_auto_get(which) == value ? 1 : 0;
++}

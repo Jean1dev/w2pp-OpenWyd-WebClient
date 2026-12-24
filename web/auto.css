@@ -1,0 +1,41 @@
+/* Painel do ataque automático no celular (web/auto.js, ADR 028). */
+.wyd-auto {
+  position: fixed; z-index: 25; left: 50%; top: 50%; transform: translate(-50%, -50%); box-sizing: border-box;
+  width: min(600px, calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right) - 16px));
+  max-height: calc(100dvh - 8px); overflow-y: auto; overscroll-behavior: contain; padding: 8px 14px 10px;
+  display: grid; grid-template-columns: 1fr 1fr; gap: 8px 16px; align-items: end;
+  background: rgba(21, 23, 27, .96); border: 1px solid var(--gold-deep); border-radius: 12px;
+  color: #efe6d2; font: 14px/1.3 system-ui, sans-serif;
+}
+.wyd-auto[hidden], .wyd-auto [hidden] { display: none; }
+.wyd-auto h2 {
+  margin: 0; grid-column: 1 / -1; line-height: 40px; font: 600 17px/40px Georgia, "Times New Roman", serif; color: var(--gold);
+}
+.wyd-auto button {
+  min-height: 44px; min-width: 44px; padding: 0 6px; font: 600 14px system-ui, sans-serif; color: #f1e6c8;
+  background: #24201a; border: 1px solid rgba(226, 191, 104, .4); border-radius: 8px; touch-action: manipulation;
+}
+.wyd-auto button[aria-pressed="true"] { background: #b38c3c; color: #1c160a; border-color: #f3dca0; }
+.wyd-auto button:disabled { opacity: .35; }
+.wyd-auto button:focus-visible { outline: 2px solid #fff3cf; outline-offset: 1px; }
+.wyd-auto .wyd-auto-close { position: absolute; top: 6px; right: 8px; background: none; border: 0; font-size: 18px; }
+.wyd-auto-row > span { display: block; margin-bottom: 3px; font-size: 13px; color: #cfc4a8; }
+.wyd-auto-choice { display: flex; gap: 6px; }
+.wyd-auto-choice button { flex: 1; }
+.wyd-auto-skills { display: flex; align-items: center; gap: 8px; }
+.wyd-auto-skills > span { margin: 0; }
+.wyd-auto-skills .wyd-auto-choice { flex: 1; display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
+.wyd-auto-skills button { min-height: 40px; }
+.wyd-auto-step { display: flex; align-items: center; gap: 6px; }
+.wyd-auto-step output { flex: 1; text-align: center; font-weight: 600; }
+.wyd-auto-step button { font-size: 20px; }
+.wyd-auto-hint { margin: 0; align-self: center; font-size: 13px; color: #cfc4a8; }
+.wyd-auto-hint.wyd-auto-error { color: #f2a48e; }
+.wyd-auto .wyd-auto-go { font-size: 16px; color: #1c160a; background: linear-gradient(#ecd08a, #b38c3c); border-color: #f3dca0; }
+.wyd-auto .wyd-auto-go.wyd-auto-stop { color: #fff; background: #8c2d20; border-color: #d9705d; }
+/* Safari deitado com a barra de abas: sobram uns 285 px. */
+@media (max-height: 320px) {
+  .wyd-auto { padding: 4px 14px 6px; row-gap: 6px; }
+  .wyd-auto h2 { line-height: 30px; }
+  .wyd-auto .wyd-auto-close { top: 0; }
+}

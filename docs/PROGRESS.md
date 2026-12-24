@@ -35,7 +35,7 @@ Atualização: 02/10/2026. O cliente web, via gateway próprio, faz no tm-server
    - operador: o `Config.bin` do dataset traz música 0, então o jogador entra sem música; decidir se a página define um padrão;
    - leitura do pacote do IndexedDB: um contador de tempo ficaria parado (a leitura bloqueia a página); em seu lugar, um aviso fixo de espera, verificado com o pacote real em Chromium e Firefox ([evidência](evidence/07-web/2026-10-06-real-package.md#revisão-de-06102026-noite-aviso-na-leitura-do-cache));
    - operador, no domínio público: primeiro acesso e reabertura pelo portal.
-   - 7.3 mobile ([ADR 021](decisions/021-mobile-input.md)): camada web pronta e testada com runtime falso em emulação; falta runtime real, duas sessões e aparelhos reais (Android/Chrome e iPhone/Safari). Fase 4 ([ADR 022](decisions/022-runtime-viewport.md)) concluída: o modo Optimized do runtime dá widescreen sem patch C++ e está disponível como `?view=wide`; a UI não cresce além de 100%; o toque curto foi corrigido (segurava o botão por zero quadros). Em 22/12 o modo largo virou padrão no celular, com direcional e botão de ataque ([ADR 023](decisions/023-mobile-pad.md)), e barras próprias de HP/MP/EXP ([ADR 024](decisions/024-mobile-vitals.md)). O primeiro teste em iPhone confirmou a tela larga e as barras e gerou três correções ([ADR 025](decisions/025-mobile-device-fixes.md)). Login por formulário HTML no celular quando não há login automático ([ADR 026](decisions/026-mobile-login.md)) e teclado próprio do PIN ([ADR 027](decisions/027-mobile-pin-pad.md)). Falta testar tudo no aparelho real.
+   - 7.3 mobile ([ADR 021](decisions/021-mobile-input.md)): camada web pronta e testada com runtime falso em emulação; falta runtime real, duas sessões e aparelhos reais (Android/Chrome e iPhone/Safari). Fase 4 ([ADR 022](decisions/022-runtime-viewport.md)) concluída: o modo Optimized do runtime dá widescreen sem patch C++ e está disponível como `?view=wide`; a UI não cresce além de 100%; o toque curto foi corrigido (segurava o botão por zero quadros). Em 22/12 o modo largo virou padrão no celular, com direcional e botão de ataque ([ADR 023](decisions/023-mobile-pad.md)), e barras próprias de HP/MP/EXP ([ADR 024](decisions/024-mobile-vitals.md)). O primeiro teste em iPhone confirmou a tela larga e as barras e gerou três correções ([ADR 025](decisions/025-mobile-device-fixes.md)). Login por formulário HTML no celular quando não há login automático ([ADR 026](decisions/026-mobile-login.md)) e teclado próprio do PIN ([ADR 027](decisions/027-mobile-pin-pad.md)), aprovado pelo usuário em iPhone em 24/12. Ataque automático pelo macro do jogo ([ADR 028](decisions/028-mobile-auto-macro.md)). Falta testar tudo no aparelho real.
 6. Servidor ([ADR 019](decisions/019-duplicate-login-and-whisper.md)):
    - sussurro (nome de quem envia, espaço contra o corte do `&String[1]`, `/r`): [PR #374](https://github.com/Jean1dev/w2pp-OpenWYD/pull/374), `patches/server/0008`;
    - login duplicado como o original (derruba e salva a sessão antiga; a nova recebe `0x011D`/`0x011C` e tenta de novo): [PR #375](https://github.com/Jean1dev/w2pp-OpenWYD/pull/375), `patches/server/0009`;
@@ -1378,3 +1378,15 @@ Estados permitidos: Pendente, Em andamento, Bloqueada (motivo específico), Vali
   - Build real do runtime com os patches 0001–0037: 0 símbolos indefinidos; `check_public_exports`: 0 problemas.
 - **Não executado:** PIN real, servidor e aparelho.
 - **Próximo passo:** no iPhone, errar o PIN uma vez, acertar, sair e voltar; abrir o teclado original pelo link.
+
+## Sessão de 24/12/2026 — ataque automático e teclado do chat no celular
+
+- **Relato do usuário:** teclado do PIN testado e aprovado; o botão ⌨ abria e fechava o teclado.
+- **Decisão:** [ADR 028](decisions/028-mobile-auto-macro.md).
+- **Arquivos:** novos `web/auto.js`, `web/auto.css` e `patches/openwyd/0038-field-auto-macro.patch`; `web/mobile-hud.js`, `web/mobile.css`, `web/client.js`, `web/client.html`, `tools/verify_mobile_ui.mjs` (parte `auto`), ADR 028.
+- **Comandos e resultados:**
+  - `verify_mobile_ui.mjs`: 224/224 (controles 136, login 32, PIN 24, automático 30, desktop 2; runtime falso, emulação Chromium).
+  - `settings:ui` 26, `loading:ui` 33 e `chat:ui` 24 verificações, sem falha em Chromium. A parte Firefox não rodou: navegador ausente no ambiente.
+  - Build real do runtime com os patches 0001–0038: 0 símbolos indefinidos; `check_public_exports`: 0 problemas.
+- **Não executado:** macro com o jogo real, servidor e aparelho.
+- **Próximo passo:** no iPhone, digitar no chat pelo ⌨ e testar os três modos do macro fora da cidade.

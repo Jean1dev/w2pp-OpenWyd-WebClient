@@ -22,7 +22,7 @@ const FAKE_RUNTIME = `
   // botão segurado (moving) passar sobre alguém não ataca nem abre NPC.
   const vit = window.vit = { score: [320, 1280, 90, 400, 119], exp: 45.678, mount: [-1, -1], hidden: 0, calls: 0, chatLeft: -1, through: [] };
   const world = window.world = {
-    list: [], cursor: [0, 0], hover: 0, L: false, R: false, moving: false, panels: 0, slot: -1, log: [],
+    list: [], cursor: [0, 0], hover: 0, L: false, R: false, moving: false, panels: 0, slot: -1, log: [], auto: [0, 2, 30, 30], autoLog: [],
     at(id) { return id === 7 ? { sx: Module.canvas.width / 2, sy: Module.canvas.height / 2, x: 100, y: 100 } : world.list.find(e => e.id === id); },
     tick() {
       const [cx, cy] = world.cursor;
@@ -80,6 +80,9 @@ const FAKE_RUNTIME = `
     _wyd_field_cursor_item: () => 0,
     _wyd_field_selected_short_skill: () => world.slot,
     _wyd_field_short_skill_aggressive: s => [1, 0, -1][s] ?? -1,
+    // Macro do jogo: [modo, posição, poção, ração].
+    _wyd_field_auto_get: w => window.fakeInField ? world.auto[w] : -1,
+    _wyd_field_auto_set: (w, v) => { if (!window.fakeInField) return 0; world.auto[w] = v; world.autoLog.push([w, v]); return 1; },
     // Campo de texto do jogo: Enter abre (chat do jogo), Esc fecha.
     _wyd_text_input_active: () => window.fakeText ? 1 : 0,
     _wyd_mouse_event: (msg, f, x, y, w) => { fake.mouse.push([msg, f, x, y, w]); world.mouse(msg, x, y); return 1; },
@@ -197,7 +200,7 @@ function toScreen(box, boot, lx, ly) {
 }
 
 const browser = await chromium.launch({ headless: true });
-// Partes independentes, para rodar em paralelo: --part=controls|login|pin|desktop.
+// Partes independentes, para rodar em paralelo: --part=controls|login|pin|auto|desktop.
 const part = process.argv.find(a => a.startsWith('--part='))?.slice(7);
 const phones = name => !part || part === name ? ['Pixel 7', 'iPhone 14'] : [];
 
@@ -517,6 +520,31 @@ for (const deviceName of phones('controls')) {
   await sleep(600);
   s = await page.evaluate(() => document.activeElement?.id);
   check(`${deviceName}: campo do jogo fechado fecha o teclado`, s !== 'wyd-keyboard', String(s));
+
+  // Botão ⌨: abre o chat do jogo e o teclado, que continua aberto (antes o
+  // laço o fechava em 1/4 s por não haver campo de texto).
+  await clear();
+  const kbBtn = await hudBtn('Teclado').boundingBox();
+  await t.tap(kbBtn.x + kbBtn.width / 2, kbBtn.y + kbBtn.height / 2);
+  await sleep(1500);
+  s = await page.evaluate(() => ({ id: document.activeElement?.id, keys: fake.keys.map(k => k[1]).join() }));
+  check(`${deviceName}: ⌨ abre o chat e o teclado fica aberto`, s.id === 'wyd-keyboard' && s.keys === '13,13,13', JSON.stringify(s));
+  await clear();
+  await t.tap(kbBtn.x + kbBtn.width / 2, kbBtn.y + kbBtn.height / 2);
+  await sleep(600);
+  s = await page.evaluate(() => ({ id: document.activeElement?.id, keys: fake.keys.length }));
+  check(`${deviceName}: ⌨ com o chat aberto não manda outro Enter`, s.id === 'wyd-keyboard' && s.keys === 0, JSON.stringify(s));
+  // Campo que demora a abrir: o teclado espera; sem campo nenhum, fecha.
+  await page.evaluate(() => { window.fakeText = window.fakeEnterOpensText = false; document.getElementById('wyd-keyboard').blur(); });
+  await t.tap(kbBtn.x + kbBtn.width / 2, kbBtn.y + kbBtn.height / 2);
+  await sleep(500);
+  await page.evaluate(() => { window.fakeText = true; });
+  await sleep(1000);
+  const late = await page.evaluate(() => document.activeElement?.id);
+  await page.evaluate(() => { window.fakeText = false; });
+  await sleep(500);
+  s = await page.evaluate(() => document.activeElement?.id);
+  check(`${deviceName}: teclado espera o campo do jogo e fecha com ele`, late === 'wyd-keyboard' && s !== 'wyd-keyboard', `${late}, ${s}`);
 
   // Toque no canvas com campo de texto ativo (login) abre o teclado.
   await page.evaluate(() => { window.fakeText = true; });
@@ -873,6 +901,100 @@ for (const deviceName of phones('pin')) {
   await context.close();
 }
 
+// 12d. Ataque automático (ADR 028).
+for (const deviceName of phones('auto')) {
+  console.log(`\n# ataque automático — ${deviceName}`);
+  const d = devices[deviceName];
+  const view = { width: d.viewport.height, height: d.viewport.width };
+  const context = await browser.newContext({ ...d, viewport: view, screen: view });
+  const page = await context.newPage();
+  page.setDefaultTimeout(5000);
+  const errors = [];
+  page.on('pageerror', e => errors.push(String(e)));
+  await page.addInitScript(() => {
+    window.wake = { on: 0, asks: 0 };
+    Object.defineProperty(Navigator.prototype, 'wakeLock', { configurable: true, get: () => ({ request: async () => {
+      wake.on++; wake.asks++;
+      const l = new EventTarget();
+      l.release = async () => { wake.on--; l.dispatchEvent(new Event('release')); };
+      return l;
+    } }) });
+  });
+  const enter = async () => {
+    await page.goto(base);
+    await ready(page);
+    await page.evaluate(() => { window.fakeInField = true; vit.score = [640, 1280, 90, 400, 119]; });
+    await sleep(600);
+  };
+  const btn = '#wyd-auto-btn', go = '.wyd-auto-go';
+  const pick = text => page.locator('.wyd-auto-choice button', { hasText: text }).tap();
+  const auto = () => page.evaluate(() => world.auto.join());
+  const visible = () => page.locator('#wyd-auto').isVisible();
+  const shot = n => process.env.MOBILE_SHOT && page.screenshot({ path: `${process.env.MOBILE_SHOT}-auto-${n}-${deviceName.replace(/\s/g, '')}.png` });
+  await enter();
+  await page.tap(btn);
+  check(`${deviceName}: Auto abre a configuração sem ligar nada`, await visible() && await auto() === '0,2,30,30');
+  for (const mode of ['Físico', 'Mágico']) for (const h of [view.height, 285]) {
+    await page.setViewportSize({ width: h === 285 ? 667 : view.width, height: h });
+    await pick(mode);
+    await sleep(100);
+    const s = await page.evaluate(() => {
+      const b = document.getElementById('wyd-auto'), r = b.getBoundingClientRect();
+      const small = [...b.querySelectorAll('button')].map(x => x.getBoundingClientRect()).filter(x => x.width && (x.width < 40 || x.height < 40)).length;
+      return { fit: b.scrollHeight <= b.clientHeight + 1 && r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight, small, sh: b.scrollHeight, ch: b.clientHeight };
+    });
+    check(`${deviceName}: painel ${mode} cabe na tela (altura ${h})`, s.fit && s.small === 0, JSON.stringify(s));
+    await shot(`${mode === 'Físico' ? 'fisico' : 'magico'}-${h}`);
+  }
+  await page.setViewportSize(view);
+  await pick('Físico');
+  await pick('Voltar');
+  await page.tap('[aria-label="Poção de HP/MP abaixo de: aumentar"]');
+  await page.tap('[aria-label="Ração da montaria abaixo de: aumentar"]');
+  await page.evaluate(() => { world.autoLog.length = 0; });
+  await page.tap(go);
+  let s = await page.evaluate(() => ({ last: world.autoLog.at(-1).join(), pressed: document.getElementById('wyd-auto-btn').getAttribute('aria-pressed'), wake: wake.on, mouse: fake.mouse.length }));
+  check(`${deviceName}: Iniciar configura e só depois liga`, await auto() === '1,1,60,40' && s.last === '0,1' && !await visible() && s.pressed === 'true', JSON.stringify(s));
+  await sleep(100);
+  check(`${deviceName}: tela fica acesa enquanto está ligado`, await page.evaluate(() => wake.on) === 1);
+  await shot('ligado');
+  await page.tap(btn);
+  await sleep(100);
+  check(`${deviceName}: o mesmo botão para na hora`, (await auto()).startsWith('0,') && !await visible() && await page.evaluate(() => wake.on) === 0);
+
+  await enter();
+  await page.tap(btn);
+  await page.tap(go);
+  check(`${deviceName}: lembra a configuração, sem ligar sozinho`, await auto() === '1,1,60,40');
+  await page.evaluate(() => { world.auto[0] = 0; });
+  await sleep(500);
+  check(`${deviceName}: macro desligado pelo jogo atualiza o botão`, await page.textContent(btn) === 'Auto');
+
+  // Mágico: slot 1 é de ataque, 2 é buff, 3 vazio.
+  await page.tap(btn);
+  await pick('Mágico');
+  const off = await page.evaluate(() => [...document.querySelectorAll('.wyd-auto-skills button')].map(b => b.disabled ? 0 : 1).join(''));
+  await page.evaluate(() => { fake.keys.length = 0; });
+  await page.tap(go);
+  check(`${deviceName}: mágico seleciona a skill de ataque e liga`, off === '1000000000' && await page.evaluate(() => world.slot) === 0 && (await auto()).startsWith('2,2,'), off);
+  await page.evaluate(() => { world.slot = 1; });
+  await sleep(500);
+  check(`${deviceName}: depois de um buff volta para a skill de ataque`, await page.evaluate(() => world.slot) === 0);
+  await page.evaluate(() => { window.fakeText = true; world.slot = 1; fake.keys.length = 0; });
+  await sleep(500);
+  check(`${deviceName}: com o chat aberto não digita o número da skill`, await page.evaluate(() => fake.keys.length) === 0);
+  await page.evaluate(() => { window.fakeText = false; });
+  await page.tap(btn);
+  await page.evaluate(() => { Module._wyd_field_short_skill_aggressive = () => 0; });
+  await page.tap(btn);
+  await page.tap(go);
+  check(`${deviceName}: sem skill de ataque avisa e não liga`, /skill de ataque/.test(await page.textContent('.wyd-auto-hint')) && (await auto()).startsWith('0,') && await visible());
+  await page.evaluate(() => { window.fakeInField = false; });
+  await sleep(500);
+  check(`${deviceName}: sair do jogo fecha o painel`, !await visible() && errors.length === 0, errors.join());
+  await context.close();
+}
+
 // 13. Desktop continua desktop (sem toque, ponteiro fino).
 if (!part || part === 'desktop') {
   console.log('\n# desktop');
@@ -890,7 +1012,7 @@ if (!part || part === 'desktop') {
   await ready(page);
   const s = await page.evaluate(() => ({ ui: document.documentElement.dataset.ui ?? null, boot: fake.bootCanvas,
     hud: !!document.getElementById('wyd-hud'), rotate: getComputedStyle(document.getElementById('wyd-rotate')).display,
-    kb: !!document.getElementById('wyd-keyboard') || !!document.getElementById('wyd-login') || !!document.getElementById('wyd-pin') }));
+    kb: !!document.getElementById('wyd-keyboard') || !!document.getElementById('wyd-login') || !!document.getElementById('wyd-pin') || !!document.getElementById('wyd-auto') }));
   check('desktop: layout inalterado', s.ui === null && s.boot.join('x') === '800x600' && !s.hud && !s.kb && s.rotate === 'none', JSON.stringify(s));
   const c = await page.evaluate(() => ({ hidden: document.getElementById('chat').hidden,
     sockets: (window.__sockets || []).filter(u => /chat/i.test(u)).length }));
