@@ -1,0 +1,31 @@
+/* Teclado do PIN do layout mobile (web/pin.js, ADR 027). Cobre o original; as
+   cores são as da tela de carregamento, sem imagens. */
+.wyd-pin {
+  position: fixed; inset: 0; z-index: 15; box-sizing: border-box; display: grid; overflow-y: auto; overscroll-behavior: contain;
+  grid-template-columns: minmax(0, 320px) 264px; justify-content: center; align-content: center; align-items: center; gap: 16px 40px;
+  padding: calc(env(safe-area-inset-top) + 48px) calc(env(safe-area-inset-right) + 16px)
+    calc(env(safe-area-inset-bottom) + 8px) calc(env(safe-area-inset-left) + 16px);
+  background: radial-gradient(ellipse at 50% 38%, #2b2417 0%, #17171a 52%, #0b0c0f 100%);
+  color: #efe6d2; font: 15px/1.35 system-ui, sans-serif;
+}
+.wyd-pin[hidden] { display: none; }
+.wyd-pin-info { display: flex; flex-direction: column; gap: 14px; text-align: center; }
+.wyd-pin h2 { margin: 0; font: 600 20px/1.2 Georgia, "Times New Roman", serif; letter-spacing: .06em; color: var(--gold); }
+.wyd-pin-dots { display: flex; justify-content: center; gap: 14px; }
+.wyd-pin-dots i { width: 16px; height: 16px; box-sizing: border-box; border: 2px solid var(--gold-deep); border-radius: 50%; }
+.wyd-pin-dots i.wyd-pin-on { background: var(--gold); border-color: var(--gold); }
+.wyd-pin-message { margin: 0; min-height: 4.05em; color: #cfc4a8; }
+.wyd-pin-message.wyd-pin-error { color: #f2a48e; }
+.wyd-pin button { font: 600 14px system-ui, sans-serif; color: #e2cf9c; touch-action: manipulation; }
+.wyd-pin button:focus-visible { outline: 2px solid #fff3cf; outline-offset: 1px; }
+.wyd-pin .wyd-pin-original {
+  min-height: 44px; padding: 0 8px; background: none; border: 0; text-decoration: underline; text-underline-offset: 3px;
+}
+.wyd-pin-keys { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.wyd-pin-keys button {
+  height: clamp(44px, calc((100dvh - 88px) / 4), 62px); font-size: 24px; color: #f6eed8;
+  background: #1d1910; border: 1px solid var(--gold-deep); border-radius: 10px;
+}
+.wyd-pin-keys button:active { background: #b38c3c; color: #1c160a; }
+.wyd-pin-keys button:disabled { opacity: .45; }
+.wyd-pin-keys .wyd-pin-ok { font-size: 20px; color: #1c160a; background: linear-gradient(#ecd08a, #b38c3c); border-color: #f3dca0; }

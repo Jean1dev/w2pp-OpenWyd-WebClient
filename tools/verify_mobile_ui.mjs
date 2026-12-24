@@ -104,7 +104,17 @@ const FAKE_RUNTIME = `
       _wyd_scene_msgbox_message: () => L.box,
       _wyd_scene_message_visible: () => L.message ? 1 : 0,
       _wyd_scene_message_text: () => { Module.HEAPU8.set([...L.message].map(c => c.charCodeAt(0)).concat(0), 16); return 16; },
+      // Teclado do PIN: lock 0 pede, 2 espera; 0x0FDE → 1, 0x0FDF → 0.
+      _wyd_selchar_initialized: () => L.state === 5 ? 1 : 0,
+      _wyd_selchar_pin_state: () => L.state !== 5 ? 0 : L.lock === 0 ? 1 : L.lock === 2 ? 2 : 0,
+      _wyd_selchar_pin_submit: () => {},
       ccall: (name, ret, types, args) => {
+        if (name === 'wyd_selchar_pin_submit') {
+          if (L.lock !== 0) return 0;
+          (L.pins ??= []).push(latin1(args[0]));
+          L.lock = 2;
+          return 1;
+        }
         if (L.scene !== 'panel' || !L.ready) return 0;
         if (L.refuseNow) { L.message = L.refuseNow; return -1; }
         L.sent.push(types[0] === 'array' ? args.map(latin1) : args);
@@ -187,7 +197,7 @@ function toScreen(box, boot, lx, ly) {
 }
 
 const browser = await chromium.launch({ headless: true });
-// Partes independentes, para rodar em paralelo: --part=controls|login|desktop.
+// Partes independentes, para rodar em paralelo: --part=controls|login|pin|desktop.
 const part = process.argv.find(a => a.startsWith('--part='))?.slice(7);
 const phones = name => !part || part === name ? ['Pixel 7', 'iPhone 14'] : [];
 
@@ -777,6 +787,92 @@ for (const deviceName of phones('login')) {
   await context.close();
 }
 
+// 12c. Teclado do PIN (ADR 027).
+for (const deviceName of phones('pin')) {
+  console.log(`\n# PIN — ${deviceName}`);
+  const d = devices[deviceName];
+  const view = { width: d.viewport.height, height: d.viewport.width };
+  const context = await browser.newContext({ ...d, viewport: view, screen: view });
+  const page = await context.newPage();
+  page.setDefaultTimeout(5000);
+  const errors = [];
+  page.on('pageerror', e => errors.push(String(e)));
+  await page.addInitScript(() => { window.fakeLogin = true; });
+  await page.goto(base);
+  await ready(page);
+  const until = async fn => {
+    for (let i = 0; i < 100; i++) {
+      if (await page.evaluate(fn)) return true;
+      await sleep(50);
+    }
+    return false;
+  };
+  const open = () => until(() => !document.getElementById('wyd-pin').hidden);
+  const closed = () => until(() => document.getElementById('wyd-pin').hidden);
+  const type = async pin => { for (const c of pin) await page.tap(`.wyd-pin-keys button[aria-label="${c}"]`); };
+  const ok = '.wyd-pin-ok';
+  const dots = () => page.locator('.wyd-pin-on').count();
+  const msg = () => page.locator('.wyd-pin-message').textContent();
+
+  check(`${deviceName}: fora do pedido o teclado não aparece`, await page.locator('#wyd-pin').isHidden());
+  await page.evaluate(() => { login.state = 5; login.lock = 0; });
+  check(`${deviceName}: aparece quando o jogo pede o PIN, sem o formulário de login`, await open() && await page.locator('#wyd-login').isHidden());
+  for (const h of [view.height, 285]) {
+    await page.setViewportSize({ width: h === 285 ? 667 : view.width, height: h });
+    await sleep(150);
+    const s = await page.evaluate(() => {
+      const box = document.getElementById('wyd-pin');
+      const rects = [...document.querySelectorAll('.wyd-pin-keys button')].map(b => b.getBoundingClientRect());
+      return { fit: box.scrollHeight <= box.clientHeight + 1, w: Math.min(...rects.map(r => r.width)), h: Math.min(...rects.map(r => r.height)),
+        hud: document.querySelector('.wyd-hud-top').getBoundingClientRect().bottom <= rects[0].top,
+        esc: getComputedStyle(document.querySelector('.wyd-hud-system')).display };
+    });
+    check(`${deviceName}: teclas grandes e tudo na tela (altura ${h})`, s.fit && s.w >= 44 && s.h >= 44 && s.hud && s.esc === 'none', JSON.stringify(s));
+    if (process.env.MOBILE_SHOT) await page.screenshot({ path: `${process.env.MOBILE_SHOT}-pin-${h}-${deviceName.replace(/\s/g, '')}.png` });
+  }
+  await page.setViewportSize(view);
+
+  await type('739');
+  const short = await page.isDisabled(ok);
+  await type('1');
+  await page.tap('.wyd-pin-keys button[aria-label="Apagar"]');
+  const erased = await dots();
+  await type('1582');
+  check(`${deviceName}: de 4 a 6 números, com apagar`, short && erased === 3 && await dots() === 6 && !await page.isDisabled(ok));
+  await page.tap(ok);
+  let s = await page.evaluate(() => ({ pins: login.pins, off: [...document.querySelectorAll('.wyd-pin-keys button')].every(b => b.disabled) }));
+  check(`${deviceName}: envia uma vez e trava à espera da resposta`, JSON.stringify(s.pins) === '["739158"]' && s.off && await dots() === 0, String(s.pins?.length));
+  await page.evaluate(() => { login.lock = 0; });
+  check(`${deviceName}: PIN errado avisa e permite tentar de novo`, await until(() => /PIN incorreto/.test(document.querySelector('.wyd-pin-message').textContent))
+    && !await page.isDisabled('.wyd-pin-keys button[aria-label="7"]'));
+  await type('7391');
+  await page.tap(ok);
+  await page.evaluate(() => { login.lock = 0; login.message = 'Conta bloqueada.'; });
+  check(`${deviceName}: aviso do servidor tem prioridade`, await until(() => document.querySelector('.wyd-pin-message').textContent === 'Conta bloqueada.'), await msg());
+  await type('4826');
+  await page.tap(ok);
+  await page.evaluate(() => { login.message = ''; login.lock = 1; });
+  check(`${deviceName}: PIN aceito fecha o teclado`, await closed() && await page.evaluate(() => !document.documentElement.hasAttribute('data-pin')));
+  const stored = await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, clientEvidence, clientProbe(), location.href]));
+  check(`${deviceName}: o PIN não fica guardado`, !/739158|7391|4826/.test(stored));
+
+  await page.evaluate(() => { login.lock = 0; });
+  await open();
+  await type('12');
+  await page.evaluate(() => { login.box = 9; });
+  const under = await closed();
+  await page.evaluate(() => { login.box = 0; });
+  check(`${deviceName}: caixa do jogo não fica escondida e o PIN parcial some`, under && await open() && await dots() === 0);
+  await page.tap('.wyd-pin-original');
+  await sleep(600);
+  const kept = await page.locator('#wyd-pin').isHidden();
+  await page.evaluate(() => { login.state = 7; });
+  await sleep(600);
+  await page.evaluate(() => { login.state = 5; });
+  check(`${deviceName}: teclado original disponível até o próximo login`, kept && await open() && errors.length === 0, errors.join());
+  await context.close();
+}
+
 // 13. Desktop continua desktop (sem toque, ponteiro fino).
 if (!part || part === 'desktop') {
   console.log('\n# desktop');
@@ -794,7 +890,7 @@ if (!part || part === 'desktop') {
   await ready(page);
   const s = await page.evaluate(() => ({ ui: document.documentElement.dataset.ui ?? null, boot: fake.bootCanvas,
     hud: !!document.getElementById('wyd-hud'), rotate: getComputedStyle(document.getElementById('wyd-rotate')).display,
-    kb: !!document.getElementById('wyd-keyboard') || !!document.getElementById('wyd-login') }));
+    kb: !!document.getElementById('wyd-keyboard') || !!document.getElementById('wyd-login') || !!document.getElementById('wyd-pin') }));
   check('desktop: layout inalterado', s.ui === null && s.boot.join('x') === '800x600' && !s.hud && !s.kb && s.rotate === 'none', JSON.stringify(s));
   const c = await page.evaluate(() => ({ hidden: document.getElementById('chat').hidden,
     sockets: (window.__sockets || []).filter(u => /chat/i.test(u)).length }));
