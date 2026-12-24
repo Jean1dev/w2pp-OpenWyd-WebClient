@@ -25,7 +25,9 @@
 .wyd-auto-skills { display: flex; align-items: center; gap: 8px; }
 .wyd-auto-skills > span { margin: 0; }
 .wyd-auto-skills .wyd-auto-choice { flex: 1; display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
-.wyd-auto-skills button { min-height: 40px; }
+.wyd-auto-skills button { min-height: 40px; display: flex; align-items: center; justify-content: center; gap: 4px; }
+.wyd-auto-skills canvas { display: none; width: 26px; height: 26px; border-radius: 4px; }
+.wyd-auto-skills .wyd-auto-art canvas { display: block; }
 .wyd-auto-step { display: flex; align-items: center; gap: 6px; }
 .wyd-auto-step output { flex: 1; text-align: center; font-weight: 600; }
 .wyd-auto-step button { font-size: 20px; }

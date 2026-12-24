@@ -1,0 +1,155 @@
+Icons and belt state for the phone page (ADR 030): the pixels of an item or
+skill icon, copied from the texture the game already loaded, plus the skill
+bar page, its cooldowns and the quick slots. Read-only: nothing here sends a
+packet or changes the game.
+
+diff --git a/webclient/client-wasm/compat/src/win32_emscripten_stubs.cpp b/webclient/client-wasm/compat/src/win32_emscripten_stubs.cpp
+index 7223f61..ffefffa 100644
+--- a/webclient/client-wasm/compat/src/win32_emscripten_stubs.cpp
++++ b/webclient/client-wasm/compat/src/win32_emscripten_stubs.cpp
+@@ -14576,6 +14576,21 @@ HRESULT WydD3D9Texture_UnlockRect(IDirect3DTexture9* texture, UINT level) {
+   return S_OK;
+ }
+ 
++// Copies a rectangle of a texture's level 0 to RGBA8 without locking it: the
++// texture is neither marked dirty nor uploaded again. Returns false when the
++// rectangle does not fit.
++bool WydD3D9Texture_ReadRGBA(IDirect3DTexture9* texture, int x, int y, int w, int h, uint8_t* out) {
++  auto* tex = texture ? AsTexture(texture) : nullptr;
++  if (!tex || !out || tex->pixels.empty() || x < 0 || y < 0 || w <= 0 || h <= 0) return false;
++  if (x + w > static_cast<int>(tex->width) || y + h > static_cast<int>(tex->height)) return false;
++  for (int row = 0; row < h; ++row) {
++    const uint8_t* src = tex->pixels.data() + static_cast<size_t>(y + row) * tex->pitch +
++        static_cast<size_t>(x) * static_cast<size_t>(tex->bytes_per_pixel);
++    for (int col = 0; col < w; ++col, src += tex->bytes_per_pixel, out += 4) TexturePixelToRGBA(tex, src, out);
++  }
++  return true;
++}
++
+ HRESULT WydD3D9VertexBuffer_GetDesc(IDirect3DVertexBuffer9* vb, D3DVERTEXBUFFER_DESC* desc) {
+   if (!vb || !desc) return E_POINTER;
+   auto* buffer = AsVertexBuffer(vb);
+diff --git a/webclient/client-wasm/compat/src/wyd_client_entry.cpp b/webclient/client-wasm/compat/src/wyd_client_entry.cpp
+index 75e3958..db90321 100644
+--- a/webclient/client-wasm/compat/src/wyd_client_entry.cpp
++++ b/webclient/client-wasm/compat/src/wyd_client_entry.cpp
+@@ -23,7 +23,9 @@
+ #include "SGrid.h"
+ #include "TMSkinMesh.h"
+ 
++#include <cstdint>
+ #include <cstring>
++#include <vector>
+ #include <cstdio>
+ #include <cstdlib>
+ 
+@@ -1764,3 +1766,109 @@ extern "C" WYD_EXPORT int wyd_selchar_leave() {
+   WydSelectCharScene()->OnControlEvent(5673, 0);
+   return wyd_scene_msgbox_message() ? 1 : 0;
+ }
++
++// Icons and belt state for the phone page (ADR 030). Read-only: nothing here
++// sends a packet or changes the game.
++bool WydD3D9Texture_ReadRGBA(IDirect3DTexture9* texture, int x, int y, int w, int h, uint8_t* out);
++
++static int s_wyd_icon_w = 0;
++static int s_wyd_icon_h = 0;
++
++// RGBA8 pixels of an item's icon, from the same texture set and index as the
++// original grid (SGridControlItem). 0 when there is none. The buffer is reused
++// by the next call; its size is in wyd_item_icon_size.
++extern "C" WYD_EXPORT const uint8_t* wyd_item_icon(int item) {
++  static std::vector<uint8_t> pixels;
++  s_wyd_icon_w = s_wyd_icon_h = 0;
++  if (!g_pTextureManager || item <= 0 || item > 11600) return nullptr;
++  int set = 526;
++  int index = -1;
++  if ((item >= 5000 && item <= 5102) || (item >= 5400 && item <= 5447)) {
++    set = 199;
++    index = g_pItemList[item].nIndexTexture;
++  } else if (item >= 11500) {
++    index = item - 11500 >= 50 ? 13 : item - 11500 + 900;
++  } else if (item > 6500) {
++    index = g_pItemMixHelp[item].Icon - 1;
++  } else if (item < 6500) {
++    index = g_itemicon[item] - 1;
++  }
++  const ControlTextureSet* icons = g_pTextureManager->GetUITextureSet(set);
++  if (!icons || !icons->pTextureCoord || index < 0 || index >= icons->nCount) return nullptr;
++  const ControlTextureCoord& at = icons->pTextureCoord[index];
++  if (at.nWidth <= 0 || at.nHeight <= 0 || at.nWidth > 256 || at.nHeight > 256) return nullptr;
++  IDirect3DTexture9* texture = g_pTextureManager->GetUITexture(at.nTextureIndex, 2000);
++  if (!texture) return nullptr;
++  pixels.resize(static_cast<size_t>(at.nWidth) * at.nHeight * 4u);
++  if (!WydD3D9Texture_ReadRGBA(texture, at.nStartX, at.nStartY, at.nWidth, at.nHeight, pixels.data())) return nullptr;
++  s_wyd_icon_w = at.nWidth;
++  s_wyd_icon_h = at.nHeight;
++  return pixels.data();
++}
++
++// Size of the last icon read: 0 width, 1 height.
++extern "C" WYD_EXPORT int wyd_item_icon_size(int which) {
++  return which == 0 ? s_wyd_icon_w : s_wyd_icon_h;
++}
++
++static TMFieldScene* WydFieldScene() {
++  return g_pCurrentScene && g_pCurrentScene->GetSceneType() == ESCENE_TYPE::ESCENE_FIELD
++      ? static_cast<TMFieldScene*>(g_pCurrentScene) : nullptr;
++}
++
++// Skill bar page on screen, the one the digit keys use: 0 (slots 0-9), 1
++// (slots 10-19), -1 outside the field.
++extern "C" WYD_EXPORT int wyd_field_belt_page() {
++  TMFieldScene* f = WydFieldScene();
++  return f && f->m_pGridSkillBelt3 ? (f->m_pGridSkillBelt3->IsVisible() ? 1 : 0) : -1;
++}
++
++// Item index of the skill in a belt slot, as in UpdateSkillBelt; 0 if empty.
++extern "C" WYD_EXPORT int wyd_field_belt_item(int slot) {
++  if (!g_pObjectManager || slot < 0 || slot >= 20) return 0;
++  const int skill = static_cast<unsigned char>(g_pObjectManager->m_cShortSkill[slot]);
++  return skill >= 248 ? 0 : skill < 105 ? skill + 5000 : skill + 5295;
++}
++
++// Cooldown of a belt slot in ms: which = 0 time left, 1 whole. Same rule as
++// the original bar (TMFieldScene::FrameMove).
++extern "C" WYD_EXPORT int wyd_field_belt_cooldown(int slot, int which) {
++  TMFieldScene* f = WydFieldScene();
++  if (!f || !f->m_pMyHuman || !g_pTimerManager || wyd_field_belt_item(slot) == 0) return 0;
++  int skill = static_cast<unsigned char>(g_pObjectManager->m_cShortSkill[slot]);
++  if (skill >= 105) skill += 95;
++  if (skill >= 248 || skill >= MAX_SPELL_LIST) return 0;
++  int delay = g_pSpell[skill].Delay;
++  if (f->m_nMySanc >= 9 && delay >= 2) --delay;
++  if (f->m_pMyHuman->m_DilpunchJewel == 1) --delay;
++  if (delay < 1) delay = 1;
++  if (f->m_pMyHuman->Is2stClass() == 2 && skill == 102 && g_pObjectManager->m_stMobData.CurrentScore.Level >= 79)
++    delay = 1000;
++  const unsigned int whole = static_cast<unsigned int>(delay) * 1000u;
++  if (which == 1) return static_cast<int>(whole);
++  const unsigned int last = f->m_dwSkillLastTime[skill];
++  const unsigned int gone = g_pTimerManager->GetServerTime() - last;
++  return last != 0 && gone < whole ? static_cast<int>(whole - gone) : 0;
++}
++
++// Quick slot 0-4 (Q W E R T): which = 0 item index (0 if empty), 1 how many
++// the bag holds, counted where UseQuickSloat looks for the item.
++extern "C" WYD_EXPORT int wyd_field_quick_slot(int slot, int which) {
++  TMFieldScene* f = WydFieldScene();
++  if (!f || slot < 0 || slot >= 5 || !f->m_pQuick_Sloat[slot]) return 0;
++  SGridControlItem* quick = f->m_pQuick_Sloat[slot]->GetAtItem(0, 0);
++  if (!quick || !quick->m_pItem || quick->m_pItem->sIndex <= 0) return 0;
++  const int item = quick->m_pItem->sIndex;
++  if (which == 0) return item;
++  int total = 0;
++  for (int bag = 0; bag < 4; ++bag) {
++    SGridControl* grid = f->m_pGridInvList[bag];
++    for (int cell = 0; grid && cell < 15; ++cell) {
++      SGridControlItem* it = grid->GetAtItem(cell % 5, cell / 5);
++      if (!it || !it->m_pItem || it->m_pItem->sIndex != item) continue;
++      const int amount = BASE_GetItemAmount(it->m_pItem);
++      total += amount > 0 ? amount : 1;
++    }
++  }
++  return total;
++}

@@ -21,6 +21,9 @@ const FAKE_RUNTIME = `
   // o hover só muda no tick, o botão vale por nível, e enquanto anda com o
   // botão segurado (moving) passar sobre alguém não ataca nem abre NPC.
   const vit = window.vit = { score: [320, 1280, 90, 400, 119], exp: 45.678, mount: [-1, -1], hidden: 0, calls: 0, chatLeft: -1, through: [] };
+  // Barra de skills, atalhos e ícones (desenho sintético, uma cor por item).
+  const belt = window.belt = { page: 0, items: { 0: 5000, 1: 5001, 10: 5010 }, wait: {}, quick: [[400, 25], [401, 0], [0, 0]], noIcon: [], reads: 0, size: [0, 0] };
+  Module.HEAPU8 = new Uint8Array(16384);
   const world = window.world = {
     list: [], cursor: [0, 0], hover: 0, L: false, R: false, moving: false, panels: 0, slot: -1, log: [], auto: [0, 2, 30, 30], autoLog: [],
     at(id) { return id === 7 ? { sx: Module.canvas.width / 2, sy: Module.canvas.height / 2, x: 100, y: 100 } : world.list.find(e => e.id === id); },
@@ -63,6 +66,19 @@ const FAKE_RUNTIME = `
     _wyd_field_my_exp_percent: () => vit.exp,
     _wyd_field_my_mount_hp: w => vit.mount[w],
     _wyd_field_set_vitals_hidden: h => { vit.hidden = h; vit.calls++; return 1; },
+    _wyd_field_belt_page: () => window.fakeInField ? belt.page : -1,
+    _wyd_field_belt_item: s => belt.items[s] ?? 0,
+    _wyd_field_belt_cooldown: (s, w) => belt.wait[s]?.[w] ?? 0,
+    _wyd_field_quick_slot: (s, w) => belt.quick[s]?.[w] ?? 0,
+    _wyd_item_icon: item => {
+      belt.reads++;
+      if (belt.noIcon.includes(item)) { belt.size = [0, 0]; return 0; }
+      const n = 35, c = [item * 37 % 200 + 40, item * 91 % 200 + 40, item * 53 % 200 + 40];
+      for (let i = 0; i < n * n; i++) Module.HEAPU8.set([...(i % n > i / n ? c : c.map(v => v >> 1)), 255], 4096 + i * 4);
+      belt.size = [n, n];
+      return 4096;
+    },
+    _wyd_item_icon_size: w => belt.size[w],
     _wyd_field_human_name: () => 0,
     _wyd_field_set_chat_left: x => { vit.chatLeft = x; return 1; },
     _wyd_field_set_chat_click_through: on => { vit.through.push(on); return 1; },
@@ -98,7 +114,7 @@ const FAKE_RUNTIME = `
   // envio mostra "Conectando" e a resposta chega depois, como aviso ou troca de cena.
   if (window.fakeLogin) {
     const L = window.login = { state: 7, scene: 'list', ready: true, box: 0, message: '', sent: [] };
-    Module.HEAPU8 = new Uint8Array(1024);
+    Module.HEAPU8 = new Uint8Array(16384);
     const latin1 = b => String.fromCharCode(...b.slice(0, b.indexOf(0)));
     Object.assign(Module, {
       _wyd_get_game_state: () => L.state,
@@ -395,6 +411,36 @@ for (const deviceName of phones('controls')) {
   s = await vitals({ score: [32000, 320000, 0, 0, 398], exp: 99.999, mount: [12000, 30000] });
   check(`${deviceName}: HP baixo, montaria e números grandes cabem`, s.low && s.mount && s.mountText === '12000/30000' && !s.cut
     && s.expText === '99.99%' && s.mpText === '0/0', JSON.stringify(s));
+
+  // 7a1. Ícones, recarga e quantidade nos botões (ADR 030).
+  const slot = title => page.evaluate(t => {
+    const b = document.querySelector(`.wyd-hud-right [title="${t}"]`), c = b.querySelector('canvas');
+    return { art: b.classList.contains('wyd-slot-art'), empty: b.classList.contains('wyd-slot-empty'), busy: b.classList.contains('wyd-slot-busy'),
+      info: b.querySelector('.wyd-slot-info').textContent, wait: b.querySelector('i').style.getPropertyValue('--wyd-wait'), size: c.width,
+      px: [...c.getContext('2d').getImageData(c.width - 1, 0, 1, 1).data].join() };
+  }, title);
+  const color = item => [37, 91, 53].map(k => item * k % 200 + 40).concat(255).join();
+  await page.evaluate(() => { belt.wait = { 0: [4200, 6000], 1: [500, 1000] }; belt.items[2] = 5002; belt.noIcon = [5002]; });
+  await sleep(250);
+  s = [await slot('Skill 1'), await slot('Skill 2'), await slot('Skill 3'), await slot('Skill 4')];
+  check(`${deviceName}: skill mostra o ícone do jogo e a recarga`, s[0].art && s[0].px === color(5000) && s[0].size === 35 && s[0].busy
+    && s[0].info === '5' && s[0].wait === '252deg', JSON.stringify(s[0]));
+  check(`${deviceName}: recarga de 1 s só escurece`, s[1].px === color(5001) && s[1].busy && s[1].info === '' && s[1].wait === '180deg', JSON.stringify(s[1]));
+  check(`${deviceName}: skill sem ícone mantém o número; slot vazio esmaece`, !s[2].art && !s[2].empty && !s[3].art && s[3].empty, JSON.stringify(s.slice(2)));
+  s = [await slot('Atalho Q'), await slot('Atalho W'), await slot('Atalho E')];
+  check(`${deviceName}: poção mostra ícone e quantidade`, s[0].px === color(400) && s[0].info === '25' && !s[0].empty
+    && s[1].info === '0' && s[1].empty && !s[2].art && s[2].empty && s[2].info === '', JSON.stringify(s));
+  if (process.env.MOBILE_SHOT) await page.screenshot({ path: `${process.env.MOBILE_SHOT}-icons-${deviceName.replace(/\s/g, '')}.png` });
+  await page.evaluate(() => { belt.page = 1; belt.wait = {}; belt.quick[0][1] = 24; });
+  await sleep(250);
+  s = [await slot('Skill 1'), await slot('Skill 2'), await slot('Atalho Q')];
+  check(`${deviceName}: outra página da barra troca os ícones`, s[0].px === color(5010) && !s[0].busy && s[0].info === '' && !s[1].art && s[1].empty
+    && s[2].info === '24', JSON.stringify(s));
+  const reads = await page.evaluate(() => { belt.page = 0; return belt.reads; });
+  await sleep(400);
+  s = await page.evaluate(() => belt.reads);
+  check(`${deviceName}: cada ícone é lido do jogo uma vez`, s === reads, `${reads} → ${s}`);
+  await page.evaluate(() => { delete belt.items[2]; });
 
   // 7a2. Chat do jogo ao lado do direcional (ADR 025).
   s = await page.evaluate(() => {
@@ -1116,6 +1162,8 @@ for (const deviceName of phones('auto')) {
     check(`${deviceName}: painel ${mode} cabe na tela (altura ${h})`, s.fit && s.small === 0, JSON.stringify(s));
     await shot(`${mode === 'Físico' ? 'fisico' : 'magico'}-${h}`);
   }
+  let arts = await page.evaluate(() => [...document.querySelectorAll('.wyd-auto-skills button')].map(b => b.classList.contains('wyd-auto-art')));
+  check(`${deviceName}: painel mostra o ícone das skills da barra`, arts[0] && arts[1] && !arts[2], arts.join());
   await page.setViewportSize(view);
   await pick('Físico');
   await pick('Voltar');

@@ -335,6 +335,49 @@ window.WydMobileHud = (() => {
     put(`${id}-text`, label, v => { value.textContent = v; });
   }
 
+  // ---- ícones, recarga e quantidade (ADR 030) ----
+  // Cada botão ganha um ícone do próprio jogo; sem ícone, fica o rótulo.
+  function addSlot(b, label) {
+    const art = document.createElement("canvas"), tag = document.createElement("span"), wait = document.createElement("i"), info = document.createElement("b");
+    art.width = art.height = 1;
+    tag.className = "wyd-slot-tag";
+    tag.textContent = label;
+    wait.className = "wyd-slot-wait";
+    info.className = "wyd-slot-info";
+    b.textContent = "";
+    b.append(art, wait, tag, info);
+    return { b, art, wait, info, item: -1, drawn: false, shown: "", turn: "" };
+  }
+
+  // left e whole em ms; count só nas poções.
+  function showSlot(s, item, left, whole, count) {
+    if (item !== s.item || (item > 0 && !s.drawn)) {
+      s.item = item;
+      s.drawn = window.WydIcons.draw(s.art, item);
+      s.b.classList.toggle("wyd-slot-art", s.drawn);
+    }
+    s.b.classList.toggle("wyd-slot-empty", item <= 0 || count === 0);
+    const turn = left > 0 && whole > 0 ? `${Math.min(360, Math.ceil(left / whole * 360))}deg` : "";
+    if (turn !== s.turn) {
+      s.turn = turn;
+      s.b.classList.toggle("wyd-slot-busy", turn !== "");
+      if (turn) s.wait.style.setProperty("--wyd-wait", turn);
+    }
+    // Recarga de 1 s é o mínimo de toda skill: só a sombra, sem número.
+    const text = count !== null ? (item > 0 ? String(Math.min(count, 999)) : "") : turn && whole > 1000 ? String(Math.ceil(left / 1000)) : "";
+    if (text !== s.shown) s.info.textContent = s.shown = text;
+  }
+
+  function slots() {
+    const page = call("_wyd_field_belt_page");
+    if (page === null || page < 0) return;
+    ui.skillSlots.forEach((s, i) => {
+      const slot = page * 10 + i;
+      showSlot(s, call("_wyd_field_belt_item", slot) ?? 0, call("_wyd_field_belt_cooldown", slot, 0) ?? 0, call("_wyd_field_belt_cooldown", slot, 1) ?? 0, null);
+    });
+    ui.quickSlots.forEach((s, i) => showSlot(s, call("_wyd_field_quick_slot", i, 0) ?? 0, 0, 0, call("_wyd_field_quick_slot", i, 1) ?? 0));
+  }
+
   // O chat do jogo nasce no canto do direcional: vai para a direita dele.
   function placeChat() {
     if (!ui.stick.offsetWidth) return;
@@ -355,6 +398,7 @@ window.WydMobileHud = (() => {
     // Repetidos porque o jogo recria os painéis a cada entrada no Field.
     call("_wyd_field_set_vitals_hidden", 1);
     placeChat();
+    slots();
     setBar("hp", hp / maxHp, `${hp}/${maxHp}`);
     setBar("mp", maxMp > 0 ? mp / maxMp : 0, `${mp}/${maxMp}`);
     put("low", hp / maxHp <= LOW_HP, on => v.bars.hp.bar.classList.toggle("wyd-bar-low", on));
@@ -396,12 +440,13 @@ window.WydMobileHud = (() => {
     const right = group("wyd-hud-right", "Ações");
     const attack = buildAttack();
     right.append(attack);
-    QUICK.forEach((k, i) => {
+    const quickSlots = QUICK.map((k, i) => {
       const b = button(k);
       b.classList.add("wyd-hud-quick", `wyd-arc-q${i}`);
       right.append(b);
+      return addSlot(b, k.label);
     });
-    SKILLS.forEach((k, i) => {
+    const skillSlots = SKILLS.map((k, i) => {
       const b = button(k, () => {
         ui.lastSkill = b;
         window.WydPad.cast(k);
@@ -409,6 +454,7 @@ window.WydMobileHud = (() => {
       b.classList.add("wyd-hud-skill", `wyd-arc-s${i % SKILLS_SHOWN}`);
       b.dataset.set = i < SKILLS_SHOWN ? "1" : "2";
       right.append(b);
+      return addSlot(b, k.label);
     });
     const swap = button({ label: "6–0", title: "Mostrar as skills 6 a 0 ou 1 a 5" }, () => {
       const second = right.classList.toggle("wyd-hud-set2");
@@ -434,7 +480,7 @@ window.WydMobileHud = (() => {
     vitalsUi.bars.mount.bar.hidden = true;
     root.append(vitalsUi.box, top, right, stick, system);
     document.body.append(root);
-    ui = { root, attack, stick, kb, lastSkill: null, vitals: vitalsUi };
+    ui = { root, attack, stick, kb, lastSkill: null, skillSlots, quickSlots, vitals: vitalsUi };
   }
 
   function attach(options) {

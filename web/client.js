@@ -185,7 +185,7 @@ function probe() {
     },
     textInputActive: call("_wyd_text_input_active"),
     login: WydDevice.mobile ? { ...WydLogin.evidence, pin: { ...WydPin.evidence }, select: { ...WydSelect.evidence } } : null,
-    touch: WydDevice.mobile ? { ...WydTouch.evidence, ...WydMobileHud.evidence, pad: { ...WydPad.evidence, ...WydPad.state() }, auto: { ...WydAuto.evidence } } : null,
+    touch: WydDevice.mobile ? { ...WydTouch.evidence, ...WydMobileHud.evidence, pad: { ...WydPad.evidence, ...WydPad.state() }, auto: { ...WydAuto.evidence }, icons: { ...WydIcons.evidence } } : null,
     webgl2: call("_wyd_d3d9_is_webgl2"),
     glErrorTotal: call("_wyd_d3d9_gl_error_total"),
     settings: WydSettings.snapshot()
@@ -271,6 +271,7 @@ function wireInput() {
 // envia as mesmas teclas. O mouse acima continua valendo (toque não gera
 // eventos de mouse: WydTouch cancela os de compatibilidade).
 function wireTouch() {
+  WydIcons.attach({ call, heap: () => Module.HEAPU8 });
   WydMobileHud.attach({
     call,
     text,
