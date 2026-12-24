@@ -44,15 +44,19 @@ window.WydLogin = (() => {
     }
   }
 
-  // Aviso visível do jogo. Os textos são Latin-1/1252, não UTF-8.
-  function gameMessage() {
-    if (call("_wyd_scene_message_visible") !== 1) return "";
-    const ptr = call("_wyd_scene_message_text") >>> 0;
+  // Texto do jogo na memória do runtime: Latin-1/1252, não UTF-8.
+  function readText(pointer) {
+    const ptr = pointer >>> 0;
     const heap = window.Module?.HEAPU8;
     if (!ptr || !heap) return "";
     let end = ptr;
     while (heap[end] && end - ptr < 256) end++;
     return new TextDecoder("windows-1252").decode(heap.slice(ptr, end)).trim();
+  }
+
+  // Aviso visível do jogo.
+  function gameMessage() {
+    return call("_wyd_scene_message_visible") === 1 ? readText(call("_wyd_scene_message_text")) : "";
   }
 
   // Bytes Latin-1 com terminador, como o teclado do jogo envia.
@@ -275,5 +279,5 @@ window.WydLogin = (() => {
     window.addEventListener("pagehide", () => { ui.password.value = ""; });
   }
 
-  return { attach, update, automaticSent, gameMessage, evidence };
+  return { attach, update, automaticSent, gameMessage, readText, evidence };
 })();

@@ -3,7 +3,8 @@
 // A página só entrega o endpoint e a versão de protocolo lidos de /config.json.
 // Senha e PIN são digitados no jogo ou, no celular, em login.js e pin.js;
 // nunca são gravados no navegador, na URL ou no console por esta página. Só os
-// assets do jogo (IndexedDB) e o nome da conta (login.js) ficam guardados.
+// assets do jogo (IndexedDB), o nome da conta (login.js) e o espaço do último
+// personagem (select.js) ficam guardados.
 const canvas = document.getElementById("canvas");
 const statusEl = document.getElementById("status");
 const identityEl = document.getElementById("identity");
@@ -183,7 +184,7 @@ function probe() {
       humanHp: call("_wyd_field_myhuman_hp"), humanMaxHp: call("_wyd_field_myhuman_max_hp")
     },
     textInputActive: call("_wyd_text_input_active"),
-    login: WydDevice.mobile ? { ...WydLogin.evidence, pin: { ...WydPin.evidence } } : null,
+    login: WydDevice.mobile ? { ...WydLogin.evidence, pin: { ...WydPin.evidence }, select: { ...WydSelect.evidence } } : null,
     touch: WydDevice.mobile ? { ...WydTouch.evidence, ...WydMobileHud.evidence, pad: { ...WydPad.evidence, ...WydPad.state() }, auto: { ...WydAuto.evidence } } : null,
     webgl2: call("_wyd_d3d9_is_webgl2"),
     glErrorTotal: call("_wyd_d3d9_gl_error_total"),
@@ -392,6 +393,7 @@ async function start() {
         // pode ficar aberto por trás do formulário.
         WydLogin.attach({ call, canvas, portalUrl: cfg.portalLogin, onOpen: () => WydMobileHud.closeKeyboard() });
         WydPin.attach({ call, canvas, onOpen: () => WydMobileHud.closeKeyboard() });
+        WydSelect.attach({ call, canvas, onOpen: () => WydMobileHud.closeKeyboard() });
         WydAuto.attach({ call, sendKey: WydMobileHud.sendKey, onOpen: () => WydMobileHud.closeKeyboard() });
       }
       canvas.focus();
@@ -403,6 +405,7 @@ async function start() {
       let loginTries = 0;
       const frame = () => {
         try {
+          if (WydDevice.mobile) WydSelect.frame();
           if (Module._wyd_tick_client() < 0) throw new Error("Falha no tick");
           if (WydDevice.mobile) {
             WydPad.frame();
@@ -443,6 +446,7 @@ async function start() {
                 textActive: clientEvidence.probe.textInputActive });
               WydLogin.update({ state: clientEvidence.probe.state, skipped, automatic: clientEvidence.autoLogin === "pending" });
               WydPin.update();
+              WydSelect.update();
               WydAuto.update();
             }
           }

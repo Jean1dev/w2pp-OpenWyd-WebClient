@@ -1,0 +1,187 @@
+Character selection for the phone page (ADR 029): the original panels are too
+small for a thumb. The page draws its own list and details over the 3D scene;
+these entry points hide the original panels, read the same data and press the
+original controls. The scene still validates and sends, the server decides.
+Deletion stays in the original screen.
+
+diff --git a/webclient/client-wasm/compat/src/wyd_client_entry.cpp b/webclient/client-wasm/compat/src/wyd_client_entry.cpp
+--- a/webclient/client-wasm/compat/src/wyd_client_entry.cpp
++++ b/webclient/client-wasm/compat/src/wyd_client_entry.cpp
+@@ -1590,3 +1590,177 @@
+   }
+   return wyd_field_auto_get(which) == value ? 1 : 0;
+ }
++
++// ---- Character selection (ADR 029) ----
++// Which view the scene is ready to take orders in: 0 none (PIN pending, rename
++// or server move in progress, critical error), 1 selection, 2 creation.
++extern "C" WYD_EXPORT int wyd_selchar_view() {
++  TMSelectCharScene* scene = WydSelectCharScene();
++  if (!scene || !scene->m_pControlContainer || g_AccountLock != 1) return 0;
++  if (scene->m_bCriticalError == 1 || scene->m_bMovingNow == 1) return 0;
++  if (scene->m_pRename && scene->m_pRename->m_bVisible) return 0;
++  if (scene->m_pInputPWPanel && scene->m_pInputPWPanel->m_bVisible) return 0;
++  return scene->m_bSelect == 1 ? 1 : 2;
++}
++
++// Hides the original panels of both views while the phone page draws its own.
++// The scene shows some of them again on its own, so the page calls this every
++// frame; message box, notices, PIN and password panels are never touched.
++// 0 leaves creation and shows the original selection view again.
++extern "C" WYD_EXPORT int wyd_selchar_set_hidden(int hidden) {
++  TMSelectCharScene* scene = WydSelectCharScene();
++  if (!scene || !scene->m_pControlContainer) return 0;
++  auto show = [](SControl* control, int visible) {
++    if (control) control->m_bVisible = visible;
++  };
++  if (!hidden) {
++    show(scene->m_pSelbackpanel, 1);
++    show(scene->m_pReturnSvrSelPanel, 1);
++    scene->VisibleSelectCreate(1);
++    // As ReloadCharList does: no "create" with the four slots taken.
++    show(scene->m_pNewCharPanel, wyd_selchar_char_count() < 4 ? 1 : 0);
++    return 1;
++  }
++  for (unsigned int id : {1281u, 1282u, 1537u, 1538u, 1539u, 1540u, 1541u, 1542u})
++    show(scene->m_pControlContainer->FindControl(id), 0);
++  show(scene->m_pSelbackpanel, 0);
++  show(scene->m_pReturnSvrSelPanel, 0);
++  show(scene->m_pNewCharPanel, 0);
++  show(scene->m_pDelCharPanel, 0);
++  show(scene->m_pBtnDelete, 0);
++  return 1;
++}
++
++// Class shown by the original detail panel (same rule as OnMouseEvent): 0..3,
++// or 4 for the text it uses from face 40 on. -1 = empty slot.
++extern "C" WYD_EXPORT int wyd_selchar_class(int slot) {
++  if (!g_pObjectManager || slot < 0 || slot >= 4 || !g_pObjectManager->m_stSelCharData.MobName[slot][0]) return -1;
++  const int face = g_pObjectManager->m_stSelCharData.Equip[slot][0].sIndex;
++  if (face >= 40) return 4;
++  const int rest = face % 10;
++  const int cls = rest == 1 ? face / 10 : rest >= 6 ? rest - 6 : 2;
++  return cls < 0 || cls > 3 ? 0 : cls;
++}
++
++extern "C" WYD_EXPORT const char* wyd_selchar_class_name(int cls) {
++  return cls >= 0 && cls < 4 ? g_pMessageStringTable[121 + cls] : cls == 4 ? g_pMessageStringTable[294] : "";
++}
++
++// Remaining lines of the detail panel, as text: 0 start town (or position),
++// 1 gold, 2 Exp, 3..6 names of the four masteries, 7..10 their points.
++extern "C" WYD_EXPORT const char* wyd_selchar_info(int slot, int which) {
++  static char out[128];
++  out[0] = 0;
++  if (wyd_selchar_class(slot) < 0) return out;
++  const STRUCT_SELCHAR& d = g_pObjectManager->m_stSelCharData;
++  if (which == 0) {
++    static const int kTown[5] = {125, 126, 173, 321, 127};
++    const int town = BASE_GetVillage(d.HomeTownX[slot], d.HomeTownY[slot]);
++    if (town >= 0 && town < 5) return g_pMessageStringTable[kTown[town]];
++    std::snprintf(out, sizeof(out), "[%d, %d]", d.HomeTownX[slot], d.HomeTownY[slot]);
++  } else if (which == 1) {
++    std::snprintf(out, sizeof(out), "%d", d.Coin[slot]);
++  } else if (which == 2) {
++    std::snprintf(out, sizeof(out), "%lld", d.Exp[slot]);
++  } else if (which >= 3 && which <= 6) {
++    // The panel names the masteries by the face digits even from 40 on.
++    const int face = d.Equip[slot][0].sIndex, rest = face % 10;
++    const int cls = rest == 1 ? face / 10 : rest >= 6 ? rest - 6 : 2;
++    return g_pMessageStringTable[242 + 4 * (cls < 0 || cls > 3 ? 0 : cls) + which - 3];
++  } else if (which >= 7 && which <= 10) {
++    std::snprintf(out, sizeof(out), "%d", d.Score[slot].Special[which - 7]);
++  }
++  return out;
++}
++
++static int WydSelectCharSelected(TMHuman* const (&humans)[4]) {
++  for (int i = 0; i < 4; ++i)
++    if (humans[i] && humans[i]->m_bSelected) return i;
++  return -1;
++}
++
++// A click on a character of the scene, without depending on where it is drawn:
++// the scene selects it, plays the sound and moves the camera.
++static void WydSelectCharClick(TMSelectCharScene* scene, TMHuman* human) {
++  wyd_selchar_set_hidden(1);  // an open detail panel would swallow the click
++  TMHuman* const over = scene->m_pMouseOverHuman;
++  const int was_over = human->m_bMouseOver;
++  scene->m_pMouseOverHuman = human;
++  human->m_bMouseOver = 1;
++  scene->OnMouseEvent(0x0202, 0, 2, 2);  // WM_LBUTTONUP
++  human->m_bMouseOver = was_over;
++  scene->m_pMouseOverHuman = over;
++  wyd_selchar_set_hidden(1);
++}
++
++// Shows a character (selection view) or a class sample (creation view) up
++// close. The close-up starts from the current camera, so while an opening
++// camera move is playing it returns 0 and the page asks again. 1 = selected.
++extern "C" WYD_EXPORT int wyd_selchar_pick(int index) {
++  const int view = wyd_selchar_view();
++  if (!view || index < 0 || index >= 4 || wyd_scene_msgbox_message()) return 0;
++  TMSelectCharScene* scene = WydSelectCharScene();
++  TMHuman* const (&humans)[4] = view == 1 ? scene->m_pHuman : scene->m_pSampleHuman;
++  if (!humans[index]) return 0;
++  const int selected = WydSelectCharSelected(humans);
++  if (selected == index) return 1;
++  const int loops = scene->m_nCameraLoop;
++  if (loops > 0 && g_pTimerManager->GetServerTime() - scene->m_dwStartCamTime + 100 <=
++                       static_cast<unsigned int>(scene->m_stCameraTick[loops - 1].dwTick)) {
++    return 0;
++  }
++  // Back from the current one first, as the player does.
++  if (selected >= 0) scene->OnControlEvent(view == 1 ? 4616 : 1552, 0);
++  WydSelectCharClick(scene, humans[index]);
++  return WydSelectCharSelected(humans) == index ? 1 : 0;
++}
++
++// Goes to the creation view (1, the original "create" button) or back to the
++// selection (0). Returns 1 when the scene is in the requested view.
++extern "C" WYD_EXPORT int wyd_selchar_open_create(int open) {
++  const int view = wyd_selchar_view();
++  if (!view || (open && wyd_selchar_char_count() >= 4)) return 0;
++  TMSelectCharScene* scene = WydSelectCharScene();
++  if (open && view == 1) {
++    if (WydSelectCharSelected(scene->m_pHuman) >= 0) scene->OnControlEvent(4616, 0);
++    scene->OnControlEvent(4613, 0);
++  } else if (!open && view == 2) {
++    if (WydSelectCharSelected(scene->m_pSampleHuman) >= 0) scene->OnControlEvent(1552, 0);
++    scene->OnControlEvent(5673, 0);
++  }
++  return wyd_selchar_view() == (open ? 2 : 1) ? 1 : 0;
++}
++
++// Presses "create" (1545) with a class and a name. The scene validates the
++// name and sends it; the server answers with the new list or a notice.
++// Returns 1 when it was sent, 0 when the scene refused (see its notice).
++extern "C" WYD_EXPORT int wyd_selchar_create(int cls, const char* name) {
++  if (!name || cls < 0 || cls >= 4 || wyd_selchar_view() != 2) return 0;
++  TMSelectCharScene* scene = WydSelectCharScene();
++  auto* edit = static_cast<SEditableText*>(scene->m_pControlContainer->FindControl(4626));
++  if (!edit || !scene->m_pSampleHuman[cls] || !scene->m_pBtnCreate || !scene->m_pBtnCreate->m_bEnable) return 0;
++  char buf[16];
++  std::snprintf(buf, sizeof(buf), "%s", name);
++  g_pObjectManager->m_pTargetObject = scene->m_pSampleHuman[cls];
++  edit->SetText(buf);
++  scene->OnControlEvent(1545, 0);
++  return scene->m_pBtnCreate->m_bEnable ? 0 : 1;
++}
++
++// Presses "enter" (4612) for a slot. Returns 1 when the request was sent.
++extern "C" WYD_EXPORT int wyd_selchar_enter(int slot) {
++  if (wyd_selchar_view() != 1 || wyd_selchar_class(slot) < 0) return 0;
++  TMSelectCharScene* scene = WydSelectCharScene();
++  if (!scene->m_pHuman[slot] || !scene->m_pBtnLogin || !scene->m_pBtnLogin->m_bEnable) return 0;
++  g_pObjectManager->m_cCharacterSlot = static_cast<char>(slot);
++  scene->OnControlEvent(4612, 0);
++  return scene->m_pBtnLogin->m_bEnable ? 0 : 1;
++}
++
++// Presses "back" (5673) in the selection view: the scene asks for confirmation
++// in its own message box before returning to the login.
++extern "C" WYD_EXPORT int wyd_selchar_leave() {
++  if (wyd_selchar_view() != 1) return 0;
++  WydSelectCharScene()->OnControlEvent(5673, 0);
++  return wyd_scene_msgbox_message() ? 1 : 0;
++}
