@@ -25,7 +25,10 @@ window.WydMobileHud = (() => {
     { ...letter("p", "Grupo", "Grupo (P)"), icon: "M9 5a3 3 0 1 1 0 6 3 3 0 0 1 0-6zM2 19c0-4 3-6 7-6s7 2 7 6M16 6a3 3 0 0 1 0 5M18 14c2 1 4 2 4 5" },
     { ...letter("x", "Missão", "Missões (X)"), icon: "M7 3h12v15a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3h11M7 3v15M10 8h6M10 12h6" }
   ];
-  const INVENTORY = WINDOWS[0]; // abre a tela própria (web/bag.js)
+  // Abrem as telas próprias (web/bag.js e web/hero.js).
+  const [INVENTORY, SKILL_WINDOW, CHARACTER] = WINDOWS;
+  const OWN = new Map([[INVENTORY, () => window.WydBag.press()], [SKILL_WINDOW, () => window.WydHero.press(window.WydHero.SKILLS)],
+    [CHARACTER, () => window.WydHero.press(window.WydHero.STATS)]]);
   const QUICK = [letter("q", "Q", "Atalho Q"), letter("w", "W", "Atalho W"), letter("e", "E", "Atalho E")];
   const SKILLS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"].map(digit);
   const PAGE = letter("z", "Pág", "Página da barra (Z)");
@@ -434,7 +437,7 @@ window.WydMobileHud = (() => {
     top.append(collapse);
     const windows = document.createElement("div");
     windows.className = "wyd-hud-windows";
-    for (const k of WINDOWS) windows.append(k === INVENTORY ? button(k, null, () => window.WydBag.press()) : button(k));
+    for (const k of WINDOWS) windows.append(OWN.has(k) ? button(k, null, OWN.get(k)) : button(k));
     top.append(windows);
 
     // Ataque no canto; poções no arco de dentro, cinco skills no de fora.
@@ -517,5 +520,5 @@ window.WydMobileHud = (() => {
     else if (state.textActive === 0 && (fieldSeen || performance.now() - openedAt > FIELD_WAIT_MS)) closeKeyboard();
   }
 
-  return { attach, update, vitals, sendKey, onMiss, onCanvasTap, openKeyboard, closeKeyboard, evidence, keys: { WINDOWS, INVENTORY, QUICK, SKILLS, PAGE, ESC, ENTER } };
+  return { attach, update, vitals, sendKey, onMiss, onCanvasTap, openKeyboard, closeKeyboard, evidence, keys: { WINDOWS, INVENTORY, SKILL_WINDOW, CHARACTER, QUICK, SKILLS, PAGE, ESC, ENTER } };
 })();
