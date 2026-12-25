@@ -1,0 +1,55 @@
+/* Inventário do celular (web/bag.js, ADR 031). O fundo cobre o jogo para um
+   toque fora da janela não virar clique no mundo. */
+.wyd-bag {
+  position: fixed; inset: 0; z-index: 25; box-sizing: border-box; display: flex; align-items: center; justify-content: center;
+  padding: calc(env(safe-area-inset-top) + 4px) calc(env(safe-area-inset-right) + 6px)
+    calc(env(safe-area-inset-bottom) + 4px) calc(env(safe-area-inset-left) + 6px);
+  background: rgba(8, 7, 5, .45); color: #efe6d2; font: 14px/1.3 system-ui, sans-serif; touch-action: manipulation;
+  --cell: min(62px, calc((100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 134px) / 3));
+}
+.wyd-bag[hidden], .wyd-bag [hidden] { display: none; }
+.wyd-bag-box {
+  box-sizing: border-box; max-width: 100%; max-height: 100%; display: flex; gap: 12px; padding: 8px 10px;
+  background: rgba(21, 23, 27, .96); border: 1px solid var(--gold-deep); border-radius: 12px;
+}
+.wyd-bag button {
+  min-height: 44px; min-width: 44px; padding: 0 8px; font: 600 14px system-ui, sans-serif; color: #f1e6c8;
+  background: #24201a; border: 1px solid rgba(226, 191, 104, .4); border-radius: 8px; touch-action: manipulation;
+}
+.wyd-bag button:disabled { opacity: .4; }
+.wyd-bag button:focus-visible { outline: 2px solid #fff3cf; outline-offset: 1px; }
+.wyd-bag button[aria-pressed="true"] { background: #b38c3c; color: #1c160a; border-color: #f3dca0; }
+
+.wyd-bag-left { flex: none; display: flex; flex-direction: column; justify-content: space-between; gap: 6px; }
+.wyd-bag-tabs { display: flex; gap: 5px; }
+.wyd-bag-tabs button:last-child { flex: 1; }
+.wyd-bag-grid { display: grid; grid-template-columns: repeat(5, minmax(48px, var(--cell))); grid-auto-rows: var(--cell); gap: 4px; }
+.wyd-bag .wyd-bag-cell { position: relative; min-width: 0; min-height: 0; padding: 0; background: #100e0a; border-color: rgba(143, 111, 44, .55); overflow: hidden; }
+.wyd-bag-cell canvas { position: absolute; inset: 11%; margin: 0; width: 78%; height: 78%; object-fit: contain; background: none; }
+/* 1 px: sem ícone (web/icons.js). */
+.wyd-bag canvas[width="1"] { display: none; }
+.wyd-bag .wyd-bag-cell.wyd-bag-on { border: 2px solid #f3dca0; background: #3a2e14; }
+.wyd-bag-trading canvas { opacity: .4; }
+.wyd-bag-slot { font-size: 11px; font-weight: 400; color: #a89d80; }
+.wyd-bag-amount, .wyd-bag-refine { position: absolute; font: 700 12px/1 system-ui, sans-serif; color: #fff; text-shadow: 0 0 3px #000, 0 0 3px #000; }
+.wyd-bag-amount { right: 4px; bottom: 4px; }
+.wyd-bag-refine { left: 4px; top: 4px; color: #ffe08a; }
+.wyd-bag-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-variant-numeric: tabular-nums; color: var(--gold); }
+.wyd-bag .wyd-bag-link { padding: 0 4px; font-size: 13px; color: #e2cf9c; background: none; border: 0; text-decoration: underline; text-underline-offset: 3px; }
+
+.wyd-bag-right { position: relative; flex: 1 1 290px; width: 290px; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 6px; text-align: left; }
+.wyd-bag .wyd-bag-close { position: absolute; top: -4px; right: -4px; z-index: 1; font-size: 18px; background: #15171b; border: 0; }
+.wyd-bag-detail { flex: 1; min-height: 40px; overflow-y: auto; overscroll-behavior: contain; }
+.wyd-bag-head { display: flex; align-items: center; gap: 8px; min-height: 40px; padding-right: 44px; }
+.wyd-bag-head canvas { width: 36px; height: 36px; margin: 0; object-fit: contain; background: none; }
+.wyd-bag h3 { margin: 0; font: 600 16px/1.2 Georgia, "Times New Roman", serif; color: var(--gold); overflow-wrap: anywhere; }
+.wyd-bag p { margin: 0; }
+.wyd-bag-lines p { font-size: 13px; }
+.wyd-bag-note { color: #cfe3b4; }
+.wyd-bag-note:empty { display: none; }
+.wyd-bag-note.wyd-bag-error { color: #f2a48e; }
+.wyd-bag-row { display: flex; align-items: center; gap: 6px; }
+.wyd-bag-row button { flex: 1; }
+.wyd-bag .wyd-bag-main { color: #1c160a; background: linear-gradient(#ecd08a, #b38c3c); border-color: #f3dca0; }
+.wyd-bag .wyd-bag-danger { color: #ffd9cf; background: #5a2119; border-color: #b4553f; }
+.wyd-bag-ask { display: flex; flex-direction: column; gap: 6px; }

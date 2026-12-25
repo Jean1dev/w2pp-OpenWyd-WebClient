@@ -1,0 +1,233 @@
+Bag for the phone page (ADR 031): what the original grids and tooltip show,
+and use, equip, take off, quick slot and discard through the original handlers
+(SGridControl::RButton, SwapItem, SellItem and message box 740). No new packet
+and no rule of its own: the server decides, as with the mouse.
+
+diff --git a/webclient/client-wasm/compat/src/wyd_client_entry.cpp b/webclient/client-wasm/compat/src/wyd_client_entry.cpp
+index db90321..958e098 100644
+--- a/webclient/client-wasm/compat/src/wyd_client_entry.cpp
++++ b/webclient/client-wasm/compat/src/wyd_client_entry.cpp
+@@ -21,6 +21,7 @@
+ #include "TMSelectServerScene.h"
+ #include "TMFieldScene.h"
+ #include "SGrid.h"
++#include "ItemEffect.h"
+ #include "TMSkinMesh.h"
+ 
+ #include <cstdint>
+@@ -1872,3 +1873,215 @@ extern "C" WYD_EXPORT int wyd_field_quick_slot(int slot, int which) {
+   }
+   return total;
+ }
++
++// ---- Bag for the phone page (ADR 031) ----
++// Reads the original grids (what the window draws) and drives the original
++// handlers: SGridControl::RButton, SwapItem and SellItem, and message box 740.
++// The server decides every result, as with the mouse.
++namespace {
++constexpr int kBagExtra = 3467;  // Carry[60]/[61]: pages 3 and 4 unlocked
++
++bool WydBagPageOpen(int page) {
++  return page == 0 || page == 1 ||
++         (page == 2 && g_pObjectManager->m_stMobData.Carry[60].sIndex == kBagExtra) ||
++         (page == 3 && g_pObjectManager->m_stMobData.Carry[61].sIndex == kBagExtra);
++}
++
++// place 0: worn, slot 1-15. place 1: carried, slot = page * 15 + x + 5 * y.
++// Items bigger than a cell answer only at their first cell.
++SGridControlItem* WydBagItem(TMFieldScene* f, int place, int slot) {
++  if (!f || !g_pObjectManager) return nullptr;
++  SGridControlItem* it = nullptr;
++  if (place == 0 && slot >= 1 && slot < 16) {
++    SGridControl* grid = WydEquipGrid(f, slot);
++    it = grid ? grid->GetItem(0, 0) : nullptr;
++  } else if (place == 1 && slot >= 0 && slot < 60 && WydBagPageOpen(slot / 15)) {
++    SGridControl* grid = f->m_pGridInvList[slot / 15];
++    const int x = slot % 15 % 5, y = slot % 15 / 5;
++    it = grid ? grid->GetItem(x, y) : nullptr;
++    if (it && (it->m_nCellIndexX != x || it->m_nCellIndexY != y)) it = nullptr;
++  }
++  return it && it->m_pItem && it->m_pItem->sIndex > 0 ? it : nullptr;
++}
++
++// Same item ranges as the quick slot branch of SGridControl::SellItem.
++bool WydBagQuickable(STRUCT_ITEM* item) {
++  static const short ranges[][2] = {{400, 409}, {415, 416}, {428, 435}, {646, 647}, {680, 691},
++      {1739, 1739}, {3200, 3206}, {3208, 3210}, {3310, 3312}, {3319, 3323}, {3368, 3377},
++      {3383, 3384}, {3431, 3431}, {3472, 3472}, {3477, 3477}, {4097, 4097}, {4145, 4145}};
++  if (BASE_GetItemAbility(item, EF_GRID) >= 1) return false;
++  for (const auto& r : ranges)
++    if (item->sIndex >= r[0] && item->sIndex <= r[1]) return true;
++  return false;
++}
++
++// Items SGridControl::RButton does something with.
++bool WydBagUsable(SGridControlItem* it) {
++  const int index = it->m_pItem->sIndex, type = BASE_GetItemAbility(it->m_pItem, EF_VOLATILE);
++  if (index == 4906 || (index >= 4132 && index <= 4139)) return false;
++  return type == 11 || type == 13 || type == 14 || type == 187 || type == 195 ||
++         index == 3207 || index == 3336 || index == 3442 || (index >= 3467 && index <= 3471) ||
++         it->m_pGridControl->Check_ItemRightClick(type, index) == 1;
++}
++
++// The item, when it is still the one the page shows and the player could act
++// on it: alive, nothing on the cursor, no box or window (party list aside).
++SGridControlItem* WydBagTarget(int place, int slot, int index) {
++  TMFieldScene* f = WydField();
++  if (!f || !f->m_pMyHuman || !g_pCursor || !g_pEventTranslator || !f->m_pGridInv ||
++      g_pObjectManager->m_stMobData.CurrentScore.Hp <= 0 ||
++      g_pCursor->GetStyle() != ECursorStyle::TMC_CURSOR_HAND || g_pCursor->m_pAttachedItem ||
++      wyd_scene_msgbox_message() || (wyd_field_open_panels() & ~(1u << 9)))
++    return nullptr;
++  SGridControlItem* it = WydBagItem(f, place, slot);
++  return it && it->m_pItem->sIndex == index && it->m_GCObj.dwColor != 0xFFFF0000 ? it : nullptr;
++}
++
++// The page button of the original window: several handlers read m_pGridInv.
++bool WydBagTurnTo(TMFieldScene* f, int page) {
++  if (f->m_pGridInv != f->m_pGridInvList[page]) f->OnControlEvent(B_INV_PAGE1 + page, 0);
++  return f->m_pGridInv == f->m_pGridInvList[page];
++}
++
++void WydBagSwap(SGridControlItem* it, SGridControl* to, int x, int y) {
++  STRUCT_ITEM scratch{};
++  SGridControl::m_pLastAttachedItem = it;
++  to->SwapItem(x, y, (std::max)(1, static_cast<int>(to->m_nWidth / to->m_nColumnGridCount)),
++               (std::max)(1, static_cast<int>(to->m_nHeight / to->m_nRowGridCount)), &scratch);
++  SGridControl::m_pLastAttachedItem = nullptr;
++}
++}  // namespace
++
++// Bit i set: bag page i is available. 0 outside the field.
++extern "C" WYD_EXPORT int wyd_bag_pages() {
++  if (!WydField() || !g_pObjectManager) return 0;
++  int mask = 0;
++  for (int i = 0; i < 4; ++i) mask |= WydBagPageOpen(i) ? 1 << i : 0;
++  return mask;
++}
++
++// which: 0 item index (0 if empty), 1 amount (0 when it does not stack),
++// 2 refine, 3 actions: 1 use, 2 equip, 4 quick slot, 8 held by a trade.
++extern "C" WYD_EXPORT int wyd_bag_item(int place, int slot, int which) {
++  SGridControlItem* it = WydBagItem(WydField(), place, slot);
++  if (!it) return 0;
++  const int index = it->m_pItem->sIndex;
++  switch (which) {
++    case 0: return index;
++    case 1: return index >= 2330 && index < 2390 ? 0 : BASE_GetItemAmount(it->m_pItem);
++    case 2: return BASE_GetItemSanc(it->m_pItem);
++    case 3:
++      return (place == 1 && WydBagUsable(it) ? 1 : 0) |
++             (place == 1 && (BASE_GetItemAbility(it->m_pItem, EF_POS) & 0x7FFE) ? 2 : 0) |
++             (place == 1 && WydBagQuickable(it->m_pItem) ? 4 : 0) |
++             (it->m_GCObj.dwColor == 0xFFFF0000 ? 8 : 0);
++  }
++  return 0;
++}
++
++// Fills the original tooltip for an item and hides it again. Returns how many
++// lines wyd_bag_line has (0 = could not): line 0 is the name.
++extern "C" WYD_EXPORT int wyd_bag_describe(int place, int slot) {
++  TMFieldScene* f = WydField();
++  SGridControlItem* it = WydBagItem(f, place, slot);
++  if (!it || !g_pCursor || g_pCursor->GetStyle() != ECursorStyle::TMC_CURSOR_HAND ||
++      !f->m_pMyHuman || !f->m_pDescPanel || !f->m_pDescNameText) return 0;
++  for (SText* line : f->m_pParamText) if (!line) return 0;
++  SGridControl::m_sLastMouseOverIndex = -1;
++  it->m_pGridControl->MouseOver(it->m_nCellIndexX, it->m_nCellIndexY, 1);
++  SGridControl::m_sLastMouseOverIndex = -1;
++  f->m_pDescPanel->SetVisible(0);
++  return 15;
++}
++
++static SText* WydBagText(int line) {
++  TMFieldScene* f = WydField();
++  if (!f || line < 0 || line > 14) return nullptr;
++  return line == 0 ? f->m_pDescNameText : f->m_pParamText[line - 1];
++}
++
++extern "C" WYD_EXPORT const char* wyd_bag_line(int line) {
++  SText* text = WydBagText(line);
++  return text && text->GetText() ? text->GetText() : "";
++}
++
++// 0xRRGGBB
++extern "C" WYD_EXPORT int wyd_bag_line_color(int line) {
++  SText* text = WydBagText(line);
++  return text ? static_cast<int>(text->m_GCText.dwColor & 0xFFFFFF) : 0;
++}
++
++// Actions. `index` is the item the page shows. 1 = the game took the order,
++// 0 = not now, -1 = no room in the bag, -2 = the character cannot wear it.
++extern "C" WYD_EXPORT int wyd_bag_use(int slot, int index) {
++  SGridControlItem* it = WydBagTarget(1, slot, index);
++  TMFieldScene* f = WydField();
++  if (!it || !WydBagTurnTo(f, slot / 15)) return 0;
++  const unsigned int used = f->m_dwUseItemTime, teleport = f->m_dwLastTeleport;
++  g_pEventTranslator->m_bRBtn = 0;  // a tap is a press and its release
++  it->m_pGridControl->RButton(slot % 15 % 5, slot % 15 / 5, 1);
++  g_pEventTranslator->m_bRBtn = 0;
++  return f->m_dwUseItemTime != used || f->m_dwLastTeleport != teleport || wyd_scene_msgbox_message() ||
++         (wyd_field_open_panels() & ~(1u << 9)) ? 1 : 0;
++}
++
++extern "C" WYD_EXPORT int wyd_bag_equip(int slot, int index) {
++  SGridControlItem* it = WydBagTarget(1, slot, index);
++  TMFieldScene* f = WydField();
++  if (!it || !WydBagTurnTo(f, slot / 15)) return 0;
++  const int fits = BASE_GetItemAbility(it->m_pItem, EF_POS);
++  SGridControl* target = nullptr;
++  for (int worn = 1; worn < 15; ++worn) {
++    SGridControl* grid = WydEquipGrid(f, worn);
++    if (!grid || !(fits & (1 << worn)) || !grid->CanChangeItem(it, 0, 0, 1)) continue;
++    if (!grid->GetItem(0, 0)) { target = grid; break; }  // a free slot first
++    if (!target) target = grid;
++  }
++  if (!target) return -2;
++  WydBagSwap(it, target, 0, 0);
++  return 1;
++}
++
++extern "C" WYD_EXPORT int wyd_bag_unequip(int slot, int index) {
++  if (slot >= 15) return 0;  // the cape does not come off in the original
++  SGridControlItem* it = WydBagTarget(0, slot, index);
++  if (!it) return 0;
++  TMFieldScene* f = WydField();
++  int size = BASE_GetItemAbility(it->m_pItem, EF_GRID);
++  if (size < 0 || size > 7) size = 0;
++  for (int page = 0; page < 4; ++page) {
++    if (!WydBagPageOpen(page)) continue;
++    const IVector2 cell = f->m_pGridInvList[page]->CanAddItemInEmpty(g_pItemGridXY[size][0], g_pItemGridXY[size][1]);
++    if (cell.x < 0) continue;
++    if (!WydBagTurnTo(f, page)) return 0;
++    WydBagSwap(it, f->m_pGridInvList[page], cell.x, cell.y);
++    return 1;
++  }
++  return -1;
++}
++
++// Puts a copy of the item in quick slot 0-2 (Q W E); nothing is sent.
++extern "C" WYD_EXPORT int wyd_bag_quick(int slot, int index, int quick) {
++  SGridControlItem* it = WydBagTarget(1, slot, index);
++  TMFieldScene* f = WydField();
++  if (!it || quick < 0 || quick > 2 || !f->m_pQuick_Sloat[quick] || !WydBagQuickable(it->m_pItem)) return 0;
++  g_pCursor->AttachItem(it);
++  f->m_pQuick_Sloat[quick]->SellItem(0, 0, 514, 0);
++  g_pCursor->DetachItem();
++  SGridControlItem* now = f->m_pQuick_Sloat[quick]->GetAtItem(0, 0);
++  return now && now->m_pItem && now->m_pItem->sIndex == index ? 1 : 0;
++}
++
++// The trash cell and the OK of its box. The page asks the player first.
++extern "C" WYD_EXPORT int wyd_bag_discard(int slot, int index) {
++  SGridControlItem* it = WydBagTarget(1, slot, index);
++  TMFieldScene* f = WydField();
++  if (!it || !f->m_pQuicInvDelete || !f->m_pMessageBox) return 0;
++  g_pCursor->AttachItem(it);
++  f->m_pQuicInvDelete->SellItem(0, 0, 514, 0);
++  g_pCursor->DetachItem();
++  if (wyd_scene_msgbox_message() != 740 || SGridControl::m_pSellItem != it) return 0;
++  f->m_pMessageBox->SetVisible(0);
++  f->OnControlEvent(f->m_pMessageBox->GetControlID(), 0);
++  return 1;
++}
