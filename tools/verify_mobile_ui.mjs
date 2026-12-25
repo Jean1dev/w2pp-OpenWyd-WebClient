@@ -24,11 +24,13 @@ const FAKE_RUNTIME = `
   // Barra de skills, atalhos e ícones (desenho sintético, uma cor por item).
   const belt = window.belt = { page: 0, items: { 0: 5000, 1: 5001, 10: 5010 }, wait: {}, quick: [[400, 25], [401, 0], [0, 0]], noIcon: [], reads: 0, size: [0, 0] };
   Module.HEAPU8 = new Uint8Array(16384);
-  const bag = window.bag = { pages: 3, box: 0, message: "", text: [], log: [], result: 1, items: {
+  const bag = window.bag = { pages: 3, box: 0, message: "", text: [], log: [], result: 1, counter: 0, bank: 5000, items: {
     "1:0": [400, 25, 0, 5, "Po\xe7\xe3o_de_Cura", ["Recupera HP", "linha escura"]],
     "1:6": [1100, 0, 9, 2, "Espada +9", ["Ataque 120", "", "Requer n\xedvel 200", ...Array(9).fill("B\xf4nus")]],
     "1:20": [700, 0, 0, 8, "Item em troca", []],
-    "0:1": [1200, 0, 3, 0, "Elmo +3", ["Defesa 40"]], "0:15": [1300, 0, 0, 0, "Capa", []] },
+    "0:1": [1200, 0, 3, 0, "Elmo +3", ["Defesa 40"]], "0:15": [1300, 0, 0, 0, "Capa", []],
+    "2:0": [400, 0, 0, 0, "Po\xe7\xe3o_de_Cura", ["Recupera HP", ...Array(12).fill(""), "Pre\xe7o : 105 (Imposto:5%)"]],
+    "2:26": [1101, 0, 0, 0, "Machado", ["Ataque 90"]], "3:0": [1400, 0, 5, 0, "Arco +5", ["Ataque 70"]], "3:119": [401, 3, 0, 0, "Po\xe7\xe3o", []] },
     str(t) { Module.HEAPU8.set([...t].map(c => c.charCodeAt(0)).concat(0), 1024); return 1024; },
     act(kind, slot, item) { bag.log.push([kind, slot, item].join(":")); return bag.result; } };
   const world = window.world = {
@@ -99,6 +101,14 @@ const FAKE_RUNTIME = `
     _wyd_bag_unequip: (s, i) => bag.act("unequip", s, i),
     _wyd_bag_discard: (s, i) => bag.act("discard", s, i),
     _wyd_bag_quick: (s, i, q) => { belt.quick[q] = [i, 1]; return bag.act("quick" + q, s, i); },
+    // Loja e banco: o runtime também só pede; a resposta vem no teste.
+    _wyd_bag_counter: () => window.fakeInField ? bag.counter : 0,
+    _wyd_bag_counter_close: () => { bag.log.push("close"); bag.counter = 0; world.panels = 0; return 1; },
+    _wyd_bag_buy: (s, i) => bag.act("buy", s, i),
+    _wyd_bag_sell: (s, i) => bag.act("sell", s, i),
+    _wyd_bag_store: (p, s, i) => bag.act("store" + p, s, i),
+    _wyd_bag_gold: (out, n) => { bag.log.push("gold:" + out + ":" + n); return bag.result; },
+    _wyd_field_cargo_coin: () => bag.bank,
     _wyd_scene_message_visible: () => bag.message ? 1 : 0,
     _wyd_scene_message_text: () => bag.str(bag.message),
     _wyd_field_set_chat_left: x => { vit.chatLeft = x; return 1; },
@@ -271,7 +281,7 @@ function toScreen(box, boot, lx, ly) {
 }
 
 const browser = await chromium.launch({ headless: true });
-// Partes independentes, para rodar em paralelo: --part=controls|login|pin|select|auto|bag|desktop.
+// Partes independentes, para rodar em paralelo: --part=controls|login|pin|select|auto|bag|counter|desktop.
 const part = process.argv.find(a => a.startsWith('--part='))?.slice(7);
 const phones = name => !part || part === name ? ['Pixel 7', 'iPhone 14'] : [];
 
@@ -1200,7 +1210,7 @@ for (const deviceName of phones('bag')) {
   await page.tap(inv);
   await sleep(200);
   let s = await page.evaluate(() => ({ keys: fake.keys.length, mouse: fake.mouse.length, coin: document.querySelector('.wyd-bag-coin').textContent,
-    off: [...document.querySelectorAll('.wyd-bag-tab')].map(b => b.disabled).join(),
+    off: [...document.querySelectorAll('.wyd-bag-tab')].filter(b => b.offsetWidth).map(b => b.disabled).join(),
     first: document.querySelector('.wyd-bag-cell').textContent, refine: document.querySelectorAll('.wyd-bag-cell')[6].textContent,
     art: document.querySelector('.wyd-bag-cell canvas').width }));
   check(`${deviceName}: o botão abre a bolsa sem mandar nada ao jogo`, await shown() && s.keys === 0 && s.mouse === 0, JSON.stringify(s));
@@ -1267,7 +1277,7 @@ for (const deviceName of phones('bag')) {
   await press('Equipados');
   await sleep(150);
   await shot('equipados');
-  s = await page.evaluate(() => [...document.querySelectorAll('.wyd-bag-cell')].map(b => b.querySelector('canvas').offsetWidth ? 'ícone' : b.textContent).join());
+  s = await page.evaluate(() => [...document.querySelectorAll('.wyd-bag-cell')].filter(b => b.offsetWidth).map(b => b.querySelector('canvas').offsetWidth ? 'ícone' : b.textContent).join());
   check(`${deviceName}: espaços vazios mostram o nome, sem quadro por cima`, s.startsWith('ícone,Peito,Calça') && s.endsWith('Montaria,ícone'), s);
   await cell(0);
   s = await buttons();
@@ -1287,6 +1297,157 @@ for (const deviceName of phones('bag')) {
   await page.tap(inv);
   await page.tap('.wyd-bag-close');
   check(`${deviceName}: fechar e sem erros de página`, !await shown() && errors.length === 0, errors.join(' | '));
+  await context.close();
+}
+
+for (const deviceName of phones('counter')) {
+  console.log(`\n# loja e banco — ${deviceName}`);
+  const d = devices[deviceName];
+  const view = { width: d.viewport.height, height: d.viewport.width };
+  const context = await browser.newContext({ ...d, viewport: view, screen: view });
+  const page = await context.newPage();
+  page.setDefaultTimeout(5000);
+  const errors = [];
+  page.on('pageerror', e => errors.push(String(e)));
+  await page.goto(base);
+  await ready(page);
+  const inv = '.wyd-hud-btn[title="Inventário (I)"]';
+  const cell = i => page.locator('.wyd-bag-cell').nth(i).tap();
+  const press = label => page.locator('.wyd-bag button:visible', { hasText: new RegExp(`^${label}$`) }).last().tap();
+  const shown = () => page.locator('#wyd-bag').isVisible();
+  const log = () => page.evaluate(() => bag.log.splice(0).join());
+  const texts = q => page.evaluate(q => [...document.querySelectorAll(q)].filter(b => b.offsetWidth).map(b => b.textContent).join(), q);
+  const actions = () => texts('.wyd-bag-right button');
+  const note = () => page.locator('.wyd-bag-note').textContent();
+  const open = async (counter, panels) => { await page.evaluate(([c, p]) => { bag.counter = c; world.panels = p; }, [counter, panels]); await sleep(250); };
+  const shot = n => process.env.MOBILE_SHOT && page.screenshot({ path: `${process.env.MOBILE_SHOT}-counter-${n}-${deviceName.replace(/\s/g, '')}.png` });
+  const fits = async what => {
+    for (const h of [view.height, 285]) {
+      await page.setViewportSize({ width: h === 285 ? 667 : view.width, height: h });
+      await sleep(200);
+      const s = await page.evaluate(() => {
+        const box = document.querySelector('.wyd-bag-box').getBoundingClientRect(), grid = document.querySelector('.wyd-bag-grid');
+        const all = [...document.querySelectorAll('.wyd-bag button')].filter(x => x.offsetWidth);
+        const rects = all.filter(x => !grid.contains(x)).map(x => x.getBoundingClientRect());
+        return { in: box.top >= 0 && box.left >= 0 && box.bottom <= innerHeight && box.right <= innerWidth,
+          small: all.map(x => x.getBoundingClientRect()).filter(r => r.width < 40 || r.height < 40).length,
+          out: rects.filter(r => r.bottom > box.bottom || r.right > box.right || r.top < box.top).length,
+          over: rects.filter((r, i) => rects.some((q, j) => j > i && r.left < q.right - 1 && q.left < r.right - 1 && r.top < q.bottom - 1 && q.top < r.bottom - 1)).length };
+      });
+      check(`${deviceName}: ${what} cabe na tela, sem sobrepor (altura ${h})`, s.in && !s.small && !s.out && !s.over, JSON.stringify(s));
+      await shot(`${what}-${h}`);
+    }
+    await page.setViewportSize(view);
+    await sleep(100);
+  };
+  const SHOP = 1 << 3 | 1 << 7, BANK = 1 << 4 | 1 << 7;
+  await page.evaluate(() => { window.fakeInField = true; vit.score = [640, 1280, 90, 400, 119, 1000]; });
+  await sleep(400);
+
+  // Loja.
+  await open(1, SHOP);
+  check(`${deviceName}: a loja abre a tela sozinha, com abas e 27 espaços`, await shown() && await texts('.wyd-bag-tab') === 'Loja,Bolsa'
+    && await page.locator('.wyd-bag-cell:visible').count() === 27, await texts('.wyd-bag-tab'));
+  await cell(0);
+  check(`${deviceName}: item à venda mostra o preço do jogo e só Comprar`, await texts('.wyd-bag-price') === 'Preço : 105 (Imposto:5%)'
+    && await texts('.wyd-bag-lines p') === 'Recupera HP' && await actions() === '✕,Comprar', await actions());
+  await fits('loja');
+  await press('Comprar');
+  await page.locator('.wyd-bag-main', { hasText: 'Comprar' }).tap({ force: true });
+  check(`${deviceName}: comprar envia uma vez até a resposta`, await log() === 'buy:0:400' && await note() === '');
+  await page.evaluate(() => { bag.items['1:1'] = [400, 1, 0, 5, 'x', []]; vit.score[5] = 895; });
+  await sleep(250);
+  check(`${deviceName}: com o item na bolsa, confirma e permite outra compra`, await note() === 'Comprado.' && await texts('.wyd-bag-coin') === 'Gold: 895'
+    && !await page.locator('.wyd-bag-main', { hasText: 'Comprar' }).isDisabled(), await note());
+  await press('Comprar');
+  await page.evaluate(() => { bag.message = 'Gold insuficiente.'; });
+  await sleep(1900);
+  check(`${deviceName}: recusa do servidor aparece`, await log() === 'buy:0:400' && await note() === 'Gold insuficiente.', await note());
+  await page.evaluate(() => { bag.message = ''; bag.result = -1; });
+  await sleep(250);
+  await press('Comprar');
+  check(`${deviceName}: bolsa cheia avisa`, await note() === 'Não há espaço na bolsa.' && await log() === 'buy:0:400');
+  await page.evaluate(() => { bag.result = 1; });
+  await cell(26);
+  check(`${deviceName}: a lista rola até o último item`, await texts('.wyd-bag h3') === 'Machado');
+
+  await press('Bolsa');
+  await cell(0);
+  const sellActions = await actions();
+  await press('Vender');
+  let s = await texts('.wyd-bag-ask p');
+  check(`${deviceName}: vender pergunta antes, sem usar nem descartar`, sellActions === '✕,Vender' && s === 'Vender Poção de Cura (25 unidades)?' && await log() === '', `${sellActions} ${s}`);
+  await press('Cancelar');
+  await press('Vender');
+  await page.locator('.wyd-bag-ask .wyd-bag-danger').tap();
+  check(`${deviceName}: confirmar vende o item mostrado`, await log() === 'sell:0:400');
+  await page.evaluate(() => { delete bag.items['1:0']; });
+  await sleep(250);
+  check(`${deviceName}: vendido fecha a descrição`, await note() === 'Vendido.' && await texts('.wyd-bag h3') === 'Toque em um item', await note());
+
+  await page.evaluate(() => { fake.keys.length = 0; });
+  await press('Janela original');
+  await sleep(250);
+  const away = !await shown();
+  await page.tap(inv);
+  check(`${deviceName}: janela original fica à vista e o botão da bolsa volta`, away && await shown() && await page.evaluate(() => fake.keys.length === 0 && bag.log.length === 0));
+  await page.evaluate(() => { bag.box = 883; });
+  await sleep(250);
+  const hidden = !await shown();
+  await page.evaluate(() => { bag.box = 0; });
+  await sleep(250);
+  check(`${deviceName}: caixa do jogo aparece e depois a loja volta`, hidden && await shown());
+  await page.tap('.wyd-bag-close');
+  await sleep(250);
+  check(`${deviceName}: fechar fecha também a loja do jogo`, await log() === 'close' && !await shown());
+
+  // Banco.
+  await open(2, BANK);
+  check(`${deviceName}: o banco abre com três páginas e 40 espaços`, await shown() && await texts('.wyd-bag-tab') === 'Banco,Bolsa,1,2,3'
+    && await page.locator('.wyd-bag-cell:visible').count() === 40 && await actions() === '✕,Guardar gold,Retirar gold', await actions());
+  await fits('banco');
+  await cell(0);
+  s = await actions();
+  await press('Retirar');
+  check(`${deviceName}: retirar do banco`, s === '✕,Retirar' && await log() === 'store3:0:1400', s);
+  await page.evaluate(() => { bag.items['1:2'] = bag.items['3:0']; delete bag.items['3:0']; });
+  await sleep(250);
+  check(`${deviceName}: retirado avisa onde está`, await note() === 'Está na bolsa.', await note());
+  await press('3');
+  await cell(39);
+  await press('Retirar');
+  check(`${deviceName}: último espaço da página 3`, await log() === 'store3:119:401');
+  await press('Bolsa');
+  await cell(6);
+  s = await actions();
+  await page.evaluate(() => { bag.result = -1; });
+  await press('Guardar');
+  check(`${deviceName}: guardar com o banco cheio avisa`, s === '✕,Guardar' && await log() === 'store1:6:1100' && await note() === 'Não há espaço no banco.', await note());
+  await page.evaluate(() => { bag.result = 1; });
+
+  await press('Gold');
+  s = await texts('.wyd-bag-lines p');
+  await press('Guardar gold');
+  for (const k of ['0', '2', '5', '000']) await press(k);
+  check(`${deviceName}: gold não passa do que há na bolsa`, s === 'Na bolsa: 895,No banco: 5.000' && await texts('.wyd-bag-value') === '895', `${s} ${await texts('.wyd-bag-value')}`);
+  await fits('gold');
+  await press('⌫');
+  await page.locator('.wyd-bag-gold .wyd-bag-main').tap();
+  check(`${deviceName}: guardar gold envia o valor`, await log() === 'gold:0:89');
+  await page.evaluate(() => { vit.score[5] -= 89; bag.bank += 89; });
+  await sleep(250);
+  check(`${deviceName}: saldos novos aparecem`, await note() === 'Gold guardado.' && await texts('.wyd-bag-lines p') === 'Na bolsa: 806,No banco: 5.089', await note());
+  await press('Retirar gold');
+  await press('Tudo');
+  await page.locator('.wyd-bag-gold .wyd-bag-main').tap();
+  check(`${deviceName}: retirar tudo`, await log() === 'gold:1:5089');
+
+  // O jogo fechou a janela; a bolsa comum volta ao normal.
+  await open(0, 0);
+  const gone = !await shown();
+  await page.tap(inv);
+  check(`${deviceName}: o jogo fecha o banco e a bolsa volta ao normal`, gone && await texts('.wyd-bag-tab') === '1,2,3,4,Equipados'
+    && await page.locator('.wyd-bag-cell:visible').count() === 15 && errors.length === 0, errors.join(' | '));
   await context.close();
 }
 
