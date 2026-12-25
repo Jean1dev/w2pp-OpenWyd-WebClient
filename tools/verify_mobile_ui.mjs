@@ -725,6 +725,24 @@ for (const deviceName of phones('controls')) {
   check(`${deviceName}: runtime sem modo largo cai em 4:3`, s.join('x') === '640x480', s.join('x'));
   await page.evaluate(() => sessionStorage.clear());
 
+  // 11c. Pelo ícone no iPhone, já deitado, com innerHeight ainda sem a barra de
+  // status (62 px): a proporção tem de ser a da tela.
+  {
+    const ios = await context.newPage();
+    await ios.addInitScript(([w, h]) => {
+      Object.defineProperty(Navigator.prototype, 'standalone', { get: () => true, configurable: true });
+      Object.defineProperty(window, 'innerHeight', { get: () => h - 62, configurable: true });
+      Object.defineProperty(Screen.prototype, 'width', { get: () => h });
+      Object.defineProperty(Screen.prototype, 'height', { get: () => w });
+    }, [landscape.width, landscape.height]);
+    await ios.goto(base);
+    await ready(ios);
+    s = await ios.evaluate(() => { const r = Module.canvas.getBoundingClientRect(); return { boot: fake.bootCanvas, w: r.width, h: r.height }; });
+    check(`${deviceName}: pelo ícone, sem faixa preta com a janela mal medida`, Math.abs(s.boot[0] / 480 - landscape.width / landscape.height) < 0.01
+      && landscape.height - s.h <= 4 && landscape.width - s.w <= 4, JSON.stringify(s));
+    await ios.close();
+  }
+
   // 12. Sem API de tela cheia (iPhone): o botão explica a Tela de Início. Pelo
   // ícone, o botão some. API e navigator.standalone são simulados.
   for (const installed of [false, true]) {
@@ -849,6 +867,8 @@ for (const deviceName of phones('login')) {
   if (process.env.MOBILE_SHOT) await page.screenshot({ path: `${process.env.MOBILE_SHOT}-login-kb-${deviceName.replace(/\s/g, '')}.png` });
   await page.setViewportSize(view);
 
+  check(`${deviceName}: guardar a senha é escolha do jogador`, !await page.isChecked('#wyd-remember'));
+  await page.check('#wyd-remember');
   await enter(page, 'jogador1', secret);
   await until(page, () => login.sent.length === 1);
   await page.tap('.wyd-login-submit', { force: true });
@@ -857,7 +877,7 @@ for (const deviceName of phones('login')) {
   check(`${deviceName}: envia uma vez, com acento em Latin-1`, JSON.stringify(s.sent) === JSON.stringify([['jogador1', secret]]) && s.disabled, String(s.sent.length));
   await page.evaluate(() => { login.message = 'Senha não confere.'; });
   check(`${deviceName}: recusa do servidor aparece no formulário`, await until(page, () => document.querySelector('.wyd-login-message').textContent === 'Senha não confere.')
-    && !await page.isDisabled('.wyd-login-submit') && await page.evaluate(() => localStorage.getItem('wyd.account.v1')) === null);
+    && !await page.isDisabled('.wyd-login-submit') && await page.evaluate(() => localStorage.getItem('wyd.account.v1') === null && localStorage.getItem('wyd.password.v1') === null));
 
   await page.evaluate(() => { login.message = ''; });
   await page.tap('.wyd-login-submit');
@@ -870,12 +890,13 @@ for (const deviceName of phones('login')) {
   await page.evaluate(() => { login.message = ''; login.state = 5; });
   check(`${deviceName}: login aceito fecha o formulário e limpa a senha`, await until(page, () => document.getElementById('wyd-login').hidden)
     && await page.inputValue('#wyd-password') === '' && await page.evaluate(() => !document.documentElement.hasAttribute('data-login')));
-  s = await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, clientEvidence, clientProbe(), location.href]));
-  check(`${deviceName}: só o nome da conta fica guardado`, s.includes('"wyd.account.v1":"jogador1"') && !s.includes(secret));
+  s = await page.evaluate(() => ({ store: { ...localStorage }, rest: JSON.stringify([{ ...sessionStorage }, clientEvidence, clientProbe(), location.href, document.cookie]) }));
+  check(`${deviceName}: marcado, conta e senha ficam só no localStorage`, s.store['wyd.account.v1'] === 'jogador1' && s.store['wyd.password.v1'] === secret
+    && !s.rest.includes(secret));
 
   await page.evaluate(() => { login.state = 7; login.scene = 'list'; login.message = 'Conexão encerrada.'; });
   check(`${deviceName}: de volta ao login, reabre com a conta e o aviso`, await until(page, () => !document.getElementById('wyd-login').hidden)
-    && await page.inputValue('#wyd-account') === 'jogador1' && await msg(page) === 'Conexão encerrada.');
+    && await page.inputValue('#wyd-account') === 'jogador1' && await page.inputValue('#wyd-password') === secret && await msg(page) === 'Conexão encerrada.');
   await page.evaluate(() => { login.box = 9; });
   const under = await until(page, () => document.getElementById('wyd-login').hidden);
   await page.evaluate(() => { login.box = 0; });
@@ -888,8 +909,20 @@ for (const deviceName of phones('login')) {
   ({ page } = await open({ context }));
   await until(page, () => !document.getElementById('wyd-login').hidden);
   const remembered = await page.inputValue('#wyd-account');
-  await page.evaluate(() => { login.ready = false; });
+  const filled = await page.isChecked('#wyd-remember') && await page.inputValue('#wyd-password') === secret
+    && await page.getAttribute('#wyd-password', 'type') === 'password';
+  await page.tap('.wyd-login-submit');
+  await until(page, () => login.sent.length === 1);
+  check(`${deviceName}: ao reabrir, basta tocar em Entrar`, filled
+    && JSON.stringify(await page.evaluate(() => login.sent)) === JSON.stringify([['jogador1', secret]]));
+  await page.evaluate(() => { login.message = 'Senha não confere.'; });
+  await until(page, () => document.querySelector('.wyd-login-message').textContent === 'Senha não confere.');
+  await page.fill('#wyd-account', 'jogador2');
+  check(`${deviceName}: a senha lembrada não vai para outra conta`, await page.inputValue('#wyd-password') === '');
+  await page.fill('#wyd-account', 'jogador1');
+  await page.evaluate(() => { login.ready = false; login.message = ''; login.sent.length = 0; });
   await page.uncheck('#wyd-remember');
+  check(`${deviceName}: desmarcar apaga na hora`, await page.evaluate(() => !localStorage.getItem('wyd.account.v1') && !localStorage.getItem('wyd.password.v1')));
   await page.fill('#wyd-password', secret);
   await page.tap('.wyd-login-submit');
   await sleep(500);
@@ -899,7 +932,7 @@ for (const deviceName of phones('login')) {
   await page.evaluate(() => { login.state = 5; });
   await until(page, () => document.getElementById('wyd-login').hidden);
   check(`${deviceName}: lembra a conta, espera o painel e esquece quando desmarcado`, remembered === 'jogador1' && early === 0
-    && await page.evaluate(() => localStorage.getItem('wyd.account.v1')) === null);
+    && await page.evaluate(() => localStorage.getItem('wyd.account.v1') === null && localStorage.getItem('wyd.password.v1') === null));
   await context.close();
 
   ({ context, page } = await open());

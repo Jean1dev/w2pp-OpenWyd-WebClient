@@ -153,8 +153,10 @@ window.WydSettings = (() => {
   // Largura lógica do modo largo: a proporção da tela em paisagem, mesmo que a
   // página abra em retrato. Fica fixa até recarregar; ao girar, o CSS ajusta.
   function wideSize() {
-    const long = Math.max(window.innerWidth, window.innerHeight);
-    const short = Math.max(1, Math.min(window.innerWidth, window.innerHeight));
+    // Pelo ícone no iPhone a página ocupa a tela toda, mas o iOS pode ainda
+    // descontar a barra de status em innerHeight (faixa preta): vale a tela.
+    const [w, h] = navigator.standalone === true ? [screen.width, screen.height] : [window.innerWidth, window.innerHeight];
+    const long = Math.max(w, h), short = Math.max(1, Math.min(w, h));
     const aspect = Math.min(MOBILE ? 3.2 : 2.4, Math.max(4 / 3, MOBILE ? long / short : window.innerWidth / Math.max(1, window.innerHeight)));
     return { width: 2 * Math.round(WIDE_HEIGHT * aspect / 2), height: WIDE_HEIGHT };
   }

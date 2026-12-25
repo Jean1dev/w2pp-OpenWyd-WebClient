@@ -8,6 +8,7 @@ it locally; a deployment serves it from a mounted volume (docs/deploy.md).
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import shutil
@@ -19,6 +20,20 @@ DEFAULT_LINK = ROOT / "external/OpenWyd/webclient/client-wasm/build/link"
 
 # The offline test scene drives wyd_debug_* probes, absent from a public runtime.
 PRIVATE_PAGES = ("local-scene.",)
+
+
+def stamp_version(site: Path) -> str:
+    """Adds ?v=<content hash> to the scripts and styles of every page, so a page
+    never runs with files the browser kept from an earlier build."""
+    digest = hashlib.sha256()
+    for path in sorted(p for p in site.glob("*.*") if p.suffix in (".js", ".css")):
+        digest.update(path.name.encode() + b"\0" + path.read_bytes())
+    version = digest.hexdigest()[:12]
+    for page in site.glob("*.html"):
+        text = page.read_text(encoding="utf-8")
+        page.write_text(re.sub(r'((?:src|href)="[\w.-]+\.(?:js|css))(?:\?v=\w+)?"', rf'\1?v={version}"', text),
+                        encoding="utf-8", newline="\n")
+    return version
 
 
 def assemble(site: Path, link_dir: Path = DEFAULT_LINK, index: str = "local-scene.html",
@@ -43,6 +58,7 @@ def assemble(site: Path, link_dir: Path = DEFAULT_LINK, index: str = "local-scen
     shutil.copyfile(site / index, site / "index.html")
     shutil.copyfile(runtime, site / "runtime.js")
     shutil.copyfile(wasm, site / wasm.name)
+    stamp_version(site)
     return site / wasm.name
 
 

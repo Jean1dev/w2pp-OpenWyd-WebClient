@@ -1427,3 +1427,14 @@ Estados permitidos: Pendente, Em andamento, Bloqueada (motivo específico), Vali
   - Build real do runtime com os patches 0001–0041: 0 símbolos indefinidos; `check_public_exports`: 0 problemas.
 - **Não executado:** inventário com o dataset real, servidor e aparelho.
 - **Próximo passo:** no iPhone, usar uma poção, equipar e retirar uma peça, colocar uma poção no atalho e descartar um item sem valor; relogar e conferir a bolsa.
+
+## Sessão de 25/12/2026 — versão antiga no celular, faixa preta e senha lembrada
+
+- **Relato do usuário:** print do iPhone depois da publicação do #59 sem ícones nos botões e com a bolsa original; pedido para "Lembrar" guardar também a senha, só no aparelho.
+- **Causa:** o gateway servia `.js` e `.css` sem `Cache-Control` (*confirmado em fonte*), o que deixa o navegador reutilizar scripts antigos por horas. Que foi isso no aparelho do relato é *hipótese*: o print é compatível, mas não prova.
+- **Correção:** `no-cache` em todo o site (`gateway/internal/relay/static.go`); `?v=<hash do conteúdo>` nos scripts e estilos (`tools/assemble_site.py`), inclusive `runtime.js` (`web/client.js`), para furar as cópias já guardadas.
+- **Faixa preta acima e abaixo do jogo no mesmo print:** *hipótese*, `innerHeight` ainda descontava a barra de status quando a proporção foi medida. Pelo ícone no iOS, a medida passa a ser a da tela (`web/settings.js`).
+- **Senha:** [ADR 026, revisão](decisions/026-mobile-login.md#senha).
+- **Comandos e resultados:** `verify_mobile_ui.mjs` 344/344 (controles 150, login 40, PIN 24, seleção 48, automático 32, inventário 48, desktop 2; runtime falso, emulação Chromium); `settings:ui` 26, `loading:ui` 33, `chat:ui` 24 sem falha em Chromium, antes da mudança da senha (Firefox ausente); testes Go do gateway e 16 testes Python sem falha; site montado com o runtime real carrega todos os arquivos versionados e o `.wasm`; `check_public_exports`: 0 problemas.
+- **Não executado:** aparelho real e servidor real.
+- **Próximo passo:** depois de publicar, conferir no iPhone os ícones, a bolsa, a faixa preta e o login lembrado.
