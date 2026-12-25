@@ -21,6 +21,16 @@ const FAKE_RUNTIME = `
   // o hover só muda no tick, o botão vale por nível, e enquanto anda com o
   // botão segurado (moving) passar sobre alguém não ataca nem abre NPC.
   const vit = window.vit = { score: [320, 1280, 90, 400, 119], exp: 45.678, mount: [-1, -1], hidden: 0, calls: 0, chatLeft: -1, through: [] };
+  // Barra de skills, atalhos e ícones (desenho sintético, uma cor por item).
+  const belt = window.belt = { page: 0, items: { 0: 5000, 1: 5001, 10: 5010 }, wait: {}, quick: [[400, 25], [401, 0], [0, 0]], noIcon: [], reads: 0, size: [0, 0] };
+  Module.HEAPU8 = new Uint8Array(16384);
+  const bag = window.bag = { pages: 3, box: 0, message: "", text: [], log: [], result: 1, items: {
+    "1:0": [400, 25, 0, 5, "Po\xe7\xe3o_de_Cura", ["Recupera HP", "linha escura"]],
+    "1:6": [1100, 0, 9, 2, "Espada +9", ["Ataque 120", "", "Requer n\xedvel 200", ...Array(9).fill("B\xf4nus")]],
+    "1:20": [700, 0, 0, 8, "Item em troca", []],
+    "0:1": [1200, 0, 3, 0, "Elmo +3", ["Defesa 40"]], "0:15": [1300, 0, 0, 0, "Capa", []] },
+    str(t) { Module.HEAPU8.set([...t].map(c => c.charCodeAt(0)).concat(0), 1024); return 1024; },
+    act(kind, slot, item) { bag.log.push([kind, slot, item].join(":")); return bag.result; } };
   const world = window.world = {
     list: [], cursor: [0, 0], hover: 0, L: false, R: false, moving: false, panels: 0, slot: -1, log: [], auto: [0, 2, 30, 30], autoLog: [],
     at(id) { return id === 7 ? { sx: Module.canvas.width / 2, sy: Module.canvas.height / 2, x: 100, y: 100 } : world.list.find(e => e.id === id); },
@@ -63,7 +73,34 @@ const FAKE_RUNTIME = `
     _wyd_field_my_exp_percent: () => vit.exp,
     _wyd_field_my_mount_hp: w => vit.mount[w],
     _wyd_field_set_vitals_hidden: h => { vit.hidden = h; vit.calls++; return 1; },
+    _wyd_field_belt_page: () => window.fakeInField ? belt.page : -1,
+    _wyd_field_belt_item: s => belt.items[s] ?? 0,
+    _wyd_field_belt_cooldown: (s, w) => belt.wait[s]?.[w] ?? 0,
+    _wyd_field_quick_slot: (s, w) => belt.quick[s]?.[w] ?? 0,
+    _wyd_item_icon: item => {
+      belt.reads++;
+      if (belt.noIcon.includes(item)) { belt.size = [0, 0]; return 0; }
+      const n = 35, c = [item * 37 % 200 + 40, item * 91 % 200 + 40, item * 53 % 200 + 40];
+      for (let i = 0; i < n * n; i++) Module.HEAPU8.set([...(i % n > i / n ? c : c.map(v => v >> 1)), 255], 4096 + i * 4);
+      belt.size = [n, n];
+      return 4096;
+    },
+    _wyd_item_icon_size: w => belt.size[w],
     _wyd_field_human_name: () => 0,
+    // Bolsa: [índice, quantidade, refino, ações, nome, linhas]. As ações só
+    // registram o pedido; quem muda a bolsa é a "resposta do servidor" (reply).
+    _wyd_bag_pages: () => window.fakeInField ? bag.pages : 0,
+    _wyd_bag_item: (p, s, w) => bag.items[p + ":" + s]?.[w] ?? 0,
+    _wyd_bag_describe: (p, s) => { const it = bag.items[p + ":" + s]; if (!it) return 0; bag.text = [it[4], ...it[5]]; return 15; },
+    _wyd_bag_line: i => bag.str(bag.text[i] ?? ""),
+    _wyd_bag_line_color: i => [0xffffff, 0xffffaa, 0x101010][i] ?? 0xff0000,
+    _wyd_bag_use: (s, i) => bag.act("use", s, i),
+    _wyd_bag_equip: (s, i) => bag.act("equip", s, i),
+    _wyd_bag_unequip: (s, i) => bag.act("unequip", s, i),
+    _wyd_bag_discard: (s, i) => bag.act("discard", s, i),
+    _wyd_bag_quick: (s, i, q) => { belt.quick[q] = [i, 1]; return bag.act("quick" + q, s, i); },
+    _wyd_scene_message_visible: () => bag.message ? 1 : 0,
+    _wyd_scene_message_text: () => bag.str(bag.message),
     _wyd_field_set_chat_left: x => { vit.chatLeft = x; return 1; },
     _wyd_field_set_chat_click_through: on => { vit.through.push(on); return 1; },
     _wyd_field_myhuman_id: () => 7,
@@ -76,7 +113,7 @@ const FAKE_RUNTIME = `
     _wyd_field_hover_entity: () => world.hover ? 1 : 0,
     _wyd_field_pick_at: (x, y) => { world.cursor = [x, y]; return 1; },
     _wyd_field_open_panels: () => world.panels,
-    _wyd_scene_msgbox_message: () => 0,
+    _wyd_scene_msgbox_message: () => bag.box,
     _wyd_field_cursor_item: () => 0,
     _wyd_field_selected_short_skill: () => world.slot,
     _wyd_field_short_skill_aggressive: s => [1, 0, -1][s] ?? -1,
@@ -98,7 +135,7 @@ const FAKE_RUNTIME = `
   // envio mostra "Conectando" e a resposta chega depois, como aviso ou troca de cena.
   if (window.fakeLogin) {
     const L = window.login = { state: 7, scene: 'list', ready: true, box: 0, message: '', sent: [] };
-    Module.HEAPU8 = new Uint8Array(1024);
+    Module.HEAPU8 = new Uint8Array(16384);
     const latin1 = b => String.fromCharCode(...b.slice(0, b.indexOf(0)));
     Object.assign(Module, {
       _wyd_get_game_state: () => L.state,
@@ -234,7 +271,7 @@ function toScreen(box, boot, lx, ly) {
 }
 
 const browser = await chromium.launch({ headless: true });
-// Partes independentes, para rodar em paralelo: --part=controls|login|pin|select|auto|desktop.
+// Partes independentes, para rodar em paralelo: --part=controls|login|pin|select|auto|bag|desktop.
 const part = process.argv.find(a => a.startsWith('--part='))?.slice(7);
 const phones = name => !part || part === name ? ['Pixel 7', 'iPhone 14'] : [];
 
@@ -370,7 +407,10 @@ for (const deviceName of phones('controls')) {
       JSON.stringify(k) === JSON.stringify([[WM.KEYDOWN, expect[0]], [WM.CHAR, expect[1]], [WM.KEYUP, expect[0]]]) && ms.length === 0,
       JSON.stringify({ k, mouse: ms.length }));
   };
+  // Com uma janela do jogo aberta (loja, banco), o botão é a tecla original.
+  await page.evaluate(() => { world.panels = 8; });
   await hud('Inventário (I)', [0x49, 0x69]);
+  await page.evaluate(() => { world.panels = 0; });
   await hud('Skills (S)', [0x53, 0x73]);
   await hud('Atalho Q', [0x51, 0x71]);
   await hud('Página da barra (Z)', [0x5a, 0x7a]);
@@ -395,6 +435,36 @@ for (const deviceName of phones('controls')) {
   s = await vitals({ score: [32000, 320000, 0, 0, 398], exp: 99.999, mount: [12000, 30000] });
   check(`${deviceName}: HP baixo, montaria e números grandes cabem`, s.low && s.mount && s.mountText === '12000/30000' && !s.cut
     && s.expText === '99.99%' && s.mpText === '0/0', JSON.stringify(s));
+
+  // 7a1. Ícones, recarga e quantidade nos botões (ADR 030).
+  const slot = title => page.evaluate(t => {
+    const b = document.querySelector(`.wyd-hud-right [title="${t}"]`), c = b.querySelector('canvas');
+    return { art: b.classList.contains('wyd-slot-art'), empty: b.classList.contains('wyd-slot-empty'), busy: b.classList.contains('wyd-slot-busy'),
+      info: b.querySelector('.wyd-slot-info').textContent, wait: b.querySelector('i').style.getPropertyValue('--wyd-wait'), size: c.width,
+      px: [...c.getContext('2d').getImageData(c.width - 1, 0, 1, 1).data].join() };
+  }, title);
+  const color = item => [37, 91, 53].map(k => item * k % 200 + 40).concat(255).join();
+  await page.evaluate(() => { belt.wait = { 0: [4200, 6000], 1: [500, 1000] }; belt.items[2] = 5002; belt.noIcon = [5002]; });
+  await sleep(250);
+  s = [await slot('Skill 1'), await slot('Skill 2'), await slot('Skill 3'), await slot('Skill 4')];
+  check(`${deviceName}: skill mostra o ícone do jogo e a recarga`, s[0].art && s[0].px === color(5000) && s[0].size === 35 && s[0].busy
+    && s[0].info === '5' && s[0].wait === '252deg', JSON.stringify(s[0]));
+  check(`${deviceName}: recarga de 1 s só escurece`, s[1].px === color(5001) && s[1].busy && s[1].info === '' && s[1].wait === '180deg', JSON.stringify(s[1]));
+  check(`${deviceName}: skill sem ícone mantém o número; slot vazio esmaece`, !s[2].art && !s[2].empty && !s[3].art && s[3].empty, JSON.stringify(s.slice(2)));
+  s = [await slot('Atalho Q'), await slot('Atalho W'), await slot('Atalho E')];
+  check(`${deviceName}: poção mostra ícone e quantidade`, s[0].px === color(400) && s[0].info === '25' && !s[0].empty
+    && s[1].info === '0' && s[1].empty && !s[2].art && s[2].empty && s[2].info === '', JSON.stringify(s));
+  if (process.env.MOBILE_SHOT) await page.screenshot({ path: `${process.env.MOBILE_SHOT}-icons-${deviceName.replace(/\s/g, '')}.png` });
+  await page.evaluate(() => { belt.page = 1; belt.wait = {}; belt.quick[0][1] = 24; });
+  await sleep(250);
+  s = [await slot('Skill 1'), await slot('Skill 2'), await slot('Atalho Q')];
+  check(`${deviceName}: outra página da barra troca os ícones`, s[0].px === color(5010) && !s[0].busy && s[0].info === '' && !s[1].art && s[1].empty
+    && s[2].info === '24', JSON.stringify(s));
+  const reads = await page.evaluate(() => { belt.page = 0; return belt.reads; });
+  await sleep(400);
+  s = await page.evaluate(() => belt.reads);
+  check(`${deviceName}: cada ícone é lido do jogo uma vez`, s === reads, `${reads} → ${s}`);
+  await page.evaluate(() => { delete belt.items[2]; });
 
   // 7a2. Chat do jogo ao lado do direcional (ADR 025).
   s = await page.evaluate(() => {
@@ -1072,6 +1142,121 @@ for (const deviceName of phones('select')) {
 }
 
 // 12d. Ataque automático (ADR 028).
+for (const deviceName of phones('bag')) {
+  console.log(`\n# inventário — ${deviceName}`);
+  const d = devices[deviceName];
+  const view = { width: d.viewport.height, height: d.viewport.width };
+  const context = await browser.newContext({ ...d, viewport: view, screen: view });
+  const page = await context.newPage();
+  page.setDefaultTimeout(5000);
+  const errors = [];
+  page.on('pageerror', e => errors.push(String(e)));
+  await page.goto(base);
+  await ready(page);
+  await page.evaluate(() => { window.fakeInField = true; vit.score = [640, 1280, 90, 400, 119, 1234567]; });
+  await sleep(600);
+  const inv = '.wyd-hud-btn[title="Inventário (I)"]';
+  const cell = i => page.locator('.wyd-bag-cell').nth(i).tap();
+  const press = label => page.locator('.wyd-bag button:visible', { hasText: new RegExp(`^${label}$`) }).tap();
+  const shown = () => page.locator('#wyd-bag').isVisible();
+  const log = () => page.evaluate(() => bag.log.splice(0).join());
+  const buttons = () => page.evaluate(() => [...document.querySelectorAll('.wyd-bag-right button')].filter(b => b.offsetWidth).map(b => b.textContent).join());
+  const note = () => page.locator('.wyd-bag-note').textContent();
+  const shot = n => process.env.MOBILE_SHOT && page.screenshot({ path: `${process.env.MOBILE_SHOT}-bag-${n}-${deviceName.replace(/\s/g, '')}.png` });
+  await page.evaluate(() => { fake.keys.length = 0; fake.mouse.length = 0; });
+  await page.tap(inv);
+  await sleep(200);
+  let s = await page.evaluate(() => ({ keys: fake.keys.length, mouse: fake.mouse.length, coin: document.querySelector('.wyd-bag-coin').textContent,
+    off: [...document.querySelectorAll('.wyd-bag-tab')].map(b => b.disabled).join(),
+    first: document.querySelector('.wyd-bag-cell').textContent, refine: document.querySelectorAll('.wyd-bag-cell')[6].textContent,
+    art: document.querySelector('.wyd-bag-cell canvas').width }));
+  check(`${deviceName}: o botão abre a bolsa sem mandar nada ao jogo`, await shown() && s.keys === 0 && s.mouse === 0, JSON.stringify(s));
+  check(`${deviceName}: ícone, quantidade, refino, gold e páginas bloqueadas`, s.art === 35 && s.first === '25' && s.refine === '+9'
+    && s.coin === 'Gold: 1.234.567' && s.off === 'false,false,true,true,false', JSON.stringify(s));
+  await cell(0);
+  s = await page.evaluate(() => ({ name: document.querySelector('.wyd-bag h3').textContent, lines: [...document.querySelectorAll('.wyd-bag-lines p')].map(p => [p.textContent, p.style.color]) }));
+  check(`${deviceName}: descrição do jogo, com acento e cor legível`, s.name === 'Poção de Cura' && s.lines[0][0] === 'Recupera HP'
+    && s.lines[0][1] === 'rgb(255, 255, 170)' && s.lines[1][1] === '', JSON.stringify(s));
+  check(`${deviceName}: poção tem usar, descartar e atalhos`, await buttons() === '✕,Q,W,E,Usar,Descartar', await buttons());
+  await press('W');
+  s = await page.evaluate(() => [...document.querySelectorAll('.wyd-bag-row button')].filter(b => b.offsetWidth && b.getAttribute('aria-pressed') === 'true').map(b => b.textContent).join());
+  check(`${deviceName}: poção vai para o atalho W`, await log() === 'quick1:0:400' && s.includes('W') && await note() === 'Colocado no atalho W.', s);
+  await shot('pocao');
+  await press('Usar');
+  await page.locator('.wyd-bag-main', { hasText: 'Usar' }).tap({ force: true });
+  check(`${deviceName}: usar envia uma vez até a resposta`, await log() === 'use:0:400');
+  await page.evaluate(() => { bag.items['1:0'][1] = 24; });
+  await sleep(250);
+  s = await page.evaluate(() => document.querySelector('.wyd-bag-cell').textContent);
+  await press('Usar');
+  check(`${deviceName}: com a resposta, atualiza e libera`, s === '24' && await log() === 'use:0:400', s);
+  await sleep(1900);
+  check(`${deviceName}: sem resposta, avisa`, /Nada mudou/.test(await note()), await note());
+
+  await press('Descartar');
+  s = await page.locator('.wyd-bag-ask p').textContent();
+  await shot('descartar');
+  check(`${deviceName}: descartar pergunta antes`, s === 'Descartar Poção de Cura (24 unidades)? Não dá para desfazer.' && await log() === '', s);
+  await press('Cancelar');
+  check(`${deviceName}: cancelar não envia`, await log() === '' && await buttons() === '✕,Q,W,E,Usar,Descartar');
+  await press('Descartar');
+  await press('Descartar');
+  check(`${deviceName}: confirmar descarta o item mostrado`, await log() === 'discard:0:400');
+  await page.evaluate(() => { delete bag.items['1:0']; });
+  await sleep(250);
+  check(`${deviceName}: item que saiu fecha a descrição`, await page.locator('.wyd-bag h3').textContent() === 'Toque em um item' && await buttons() === '✕');
+
+  await cell(6);
+  check(`${deviceName}: espada tem equipar e descartar`, await buttons() === '✕,Equipar,Descartar', await buttons());
+  for (const h of [view.height, 285]) {
+    await page.setViewportSize({ width: h === 285 ? 667 : view.width, height: h });
+    await sleep(200);
+    s = await page.evaluate(() => {
+      const b = document.querySelector('.wyd-bag-box').getBoundingClientRect(), all = [...document.querySelectorAll('.wyd-bag button')].filter(x => x.offsetWidth).map(x => x.getBoundingClientRect());
+      return { in: b.top >= 0 && b.left >= 0 && b.bottom <= innerHeight && b.right <= innerWidth, small: all.filter(r => r.width < 40 || r.height < 40).length,
+        out: all.filter(r => r.bottom > b.bottom || r.right > b.right || r.top < b.top).length, b: [b.width, b.height] };
+    });
+    check(`${deviceName}: cabe na tela, com alvos de toque (altura ${h})`, s.in && s.small === 0 && s.out === 0, JSON.stringify(s));
+    await shot(`espada-${h}`);
+  }
+  await page.setViewportSize(view);
+  await page.evaluate(() => { bag.result = -2; });
+  await press('Equipar');
+  check(`${deviceName}: requisito não atendido aparece`, /não pode equipar/.test(await note()) && await log() === 'equip:6:1100', await note());
+  await page.evaluate(() => { bag.result = 0; bag.message = 'Aguarde.'; });
+  await press('Equipar');
+  check(`${deviceName}: recusa mostra o aviso do jogo`, await note() === 'Aguarde.' && await log() === 'equip:6:1100', await note());
+
+  await page.evaluate(() => { bag.result = 1; bag.message = ''; });
+  await press('2');
+  await cell(5);
+  check(`${deviceName}: item em troca não tem ações`, await buttons() === '✕', await buttons());
+  await press('Equipados');
+  await sleep(150);
+  await shot('equipados');
+  s = await page.evaluate(() => [...document.querySelectorAll('.wyd-bag-cell')].map(b => b.querySelector('canvas').offsetWidth ? 'ícone' : b.textContent).join());
+  check(`${deviceName}: espaços vazios mostram o nome, sem quadro por cima`, s.startsWith('ícone,Peito,Calça') && s.endsWith('Montaria,ícone'), s);
+  await cell(0);
+  s = await buttons();
+  await press('Retirar');
+  check(`${deviceName}: equipado pode ser retirado, sem descarte`, s === '✕,Retirar' && await log() === 'unequip:1:1200', s);
+  await cell(14);
+  check(`${deviceName}: capa não tem retirar`, await buttons() === '✕', await buttons());
+
+  await page.evaluate(() => { bag.box = 883; });
+  await sleep(250);
+  check(`${deviceName}: caixa do jogo não fica escondida`, !await shown());
+  await page.evaluate(() => { bag.box = 0; fake.keys.length = 0; });
+  await page.tap(inv);
+  await press('Janela original');
+  s = await page.evaluate(() => JSON.stringify(fake.keys));
+  check(`${deviceName}: janela original continua disponível`, !await shown() && s === JSON.stringify([[WM.KEYDOWN, 0x49], [WM.CHAR, 0x69], [WM.KEYUP, 0x49]]), s);
+  await page.tap(inv);
+  await page.tap('.wyd-bag-close');
+  check(`${deviceName}: fechar e sem erros de página`, !await shown() && errors.length === 0, errors.join(' | '));
+  await context.close();
+}
+
 for (const deviceName of phones('auto')) {
   console.log(`\n# ataque automático — ${deviceName}`);
   const d = devices[deviceName];
@@ -1116,6 +1301,8 @@ for (const deviceName of phones('auto')) {
     check(`${deviceName}: painel ${mode} cabe na tela (altura ${h})`, s.fit && s.small === 0, JSON.stringify(s));
     await shot(`${mode === 'Físico' ? 'fisico' : 'magico'}-${h}`);
   }
+  let arts = await page.evaluate(() => [...document.querySelectorAll('.wyd-auto-skills button')].map(b => b.classList.contains('wyd-auto-art')));
+  check(`${deviceName}: painel mostra o ícone das skills da barra`, arts[0] && arts[1] && !arts[2], arts.join());
   await page.setViewportSize(view);
   await pick('Físico');
   await pick('Voltar');

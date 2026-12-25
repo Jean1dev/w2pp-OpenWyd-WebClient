@@ -1402,3 +1402,28 @@ Estados permitidos: Pendente, Em andamento, Bloqueada (motivo específico), Vali
   - Build real do runtime com os patches 0001–0039: 0 símbolos indefinidos; `check_public_exports`: 0 problemas.
 - **Não executado:** seleção, câmera, criação e entrada com o jogo real, servidor e aparelho.
 - **Próximo passo:** no iPhone, trocar de personagem, conectar, criar um personagem e voltar ao login.
+
+## Sessão de 24/12/2026 (noite, 2) — ícones, recarga e quantidade nos botões
+
+- **Relato do usuário:** seleção de personagem publicada e aprovada ("ficou muito bom"), sem detalhe por passo. Aprovou ícones reais e, em seguida, inventário próprio, cada um em seu PR.
+- **Decisão:** [ADR 030](decisions/030-mobile-icons.md).
+- **Arquivos:** novos `web/icons.js` e `patches/openwyd/0040-item-icons-belt.patch`; `web/mobile-hud.js`, `web/mobile.css`, `web/auto.js`, `web/auto.css`, `web/client.js`, `web/client.html`, `tools/verify_mobile_ui.mjs`, ADR 030.
+- **Comandos e resultados:**
+  - `verify_mobile_ui.mjs`: 286/286 (controles 148, login 32, PIN 24, seleção 48, automático 32, desktop 2; runtime falso, emulação Chromium).
+  - `settings:ui` 26, `loading:ui` 33 e `chat:ui` 24 verificações, sem falha em Chromium. A parte Firefox não rodou: navegador ausente no ambiente.
+  - Build real do runtime com os patches 0001–0040: 0 símbolos indefinidos; `check_public_exports`: 0 problemas.
+- **Não executado:** ícones, recarga e contagem com o dataset real, servidor e aparelho.
+- **Próximo passo:** no iPhone, conferir ícones, recarga e quantidade de poções; depois, inventário próprio.
+
+## Sessão de 25/12/2026 — inventário próprio no celular
+
+- **Pedido do usuário:** seguir para o inventário no mesmo PR dos ícones (#59).
+- **Decisão:** [ADR 031](decisions/031-mobile-inventory.md).
+- **Arquivos:** novos `web/bag.js`, `web/bag.css` e `patches/openwyd/0041-field-bag.patch`; `web/mobile-hud.js`, `web/client.js`, `web/client.html`, `tools/verify_mobile_ui.mjs` (parte `bag`), ADR 031.
+- **Comandos e resultados:**
+  - `verify_mobile_ui.mjs`: 334/334 (controles 148, login 32, PIN 24, seleção 48, automático 32, inventário 48, desktop 2; runtime falso, emulação Chromium).
+  - `settings:ui` 26, `loading:ui` 33 e `chat:ui` 24 verificações, sem falha em Chromium. A parte Firefox não rodou: navegador ausente no ambiente.
+  - Testes Python de `tools`: 15, sem falha.
+  - Build real do runtime com os patches 0001–0041: 0 símbolos indefinidos; `check_public_exports`: 0 problemas.
+- **Não executado:** inventário com o dataset real, servidor e aparelho.
+- **Próximo passo:** no iPhone, usar uma poção, equipar e retirar uma peça, colocar uma poção no atalho e descartar um item sem valor; relogar e conferir a bolsa.

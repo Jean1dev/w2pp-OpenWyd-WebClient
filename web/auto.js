@@ -96,6 +96,13 @@ window.WydAuto = (() => {
       render();
     });
     skills.row.classList.add("wyd-auto-skills");
+    skills.art = new Map();
+    for (const [i, b] of skills.buttons) {
+      const art = el("canvas", { width: 1, height: 1 });
+      b.prepend(art);
+      b.setAttribute("aria-label", `Skill ${(i + 1) % 10}`);
+      skills.art.set(i, art);
+    }
     const potion = stepper("Poção de HP/MP abaixo de", "potion", 0, "Não usar");
     const feed = stepper("Ração da montaria abaixo de", "feed", 30, "");
     const hint = el("p", { className: "wyd-auto-hint" });
@@ -125,7 +132,10 @@ window.WydAuto = (() => {
     ui.moves.row.hidden = config.mode !== 1;
     ui.skills.row.hidden = config.mode !== MAGIC;
     ui.skills.show(slot - page());
-    for (const [i, b] of ui.skills.buttons) b.disabled = !offensive(page() + i);
+    for (const [i, b] of ui.skills.buttons) {
+      b.disabled = !offensive(page() + i);
+      b.classList.toggle("wyd-auto-art", window.WydIcons.draw(ui.skills.art.get(i), call("_wyd_field_belt_item", page() + i) ?? 0));
+    }
     ui.potion.show(config.potion);
     ui.feed.show(config.feed);
     const base = HINTS[config.mode];

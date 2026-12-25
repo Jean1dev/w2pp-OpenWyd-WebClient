@@ -133,6 +133,21 @@
 .wyd-hud-right > .wyd-hud-auto { bottom: 154px; }
 .wyd-hud-right > .wyd-hud-auto[aria-pressed="true"] { background: rgba(52, 122, 60, .85); border-color: #a5e08f; }
 
+/* Ícone do jogo no botão, com recarga (sombra que gira) e quantidade. */
+.wyd-hud-right > .wyd-hud-btn > :is(canvas, .wyd-slot-wait) { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 50%; pointer-events: none; }
+.wyd-hud-right > .wyd-hud-btn > canvas { object-fit: cover; visibility: hidden; }
+.wyd-hud-right > .wyd-slot-art > canvas { visibility: visible; }
+.wyd-slot-wait { display: none; background: conic-gradient(transparent calc(360deg - var(--wyd-wait, 0deg)), rgba(8, 6, 4, .78) 0); }
+.wyd-slot-busy > .wyd-slot-wait { display: block; }
+.wyd-slot-tag, .wyd-slot-info { position: relative; pointer-events: none; }
+.wyd-slot-art > .wyd-slot-tag { position: absolute; left: 0; top: -4px; min-width: 16px; font-size: 11px; line-height: 16px; border-radius: 8px; background: rgba(20, 18, 12, .8); }
+.wyd-hud-quick.wyd-slot-art > .wyd-slot-tag { display: none; }
+.wyd-slot-info:empty { display: none; }
+.wyd-slot-art > .wyd-slot-info { font-size: 16px; }
+.wyd-hud-quick > .wyd-slot-info { position: absolute; right: -4px; bottom: -4px; min-width: 18px; padding: 0 3px; box-sizing: border-box; font-size: 11px; line-height: 17px; border-radius: 9px; background: rgba(20, 18, 12, .9); }
+.wyd-slot-empty { opacity: .55; }
+.wyd-hud-right > .wyd-slot-art.wyd-hud-pressed { border-color: #fff3cf; box-shadow: 0 0 0 3px rgba(236, 208, 138, .7); }
+
 /* Direcional: base fixa, o botão acompanha o polegar. */
 .wyd-stick {
   position: absolute; left: calc(env(safe-area-inset-left) + 14px); bottom: calc(env(safe-area-inset-bottom) + 12px);
