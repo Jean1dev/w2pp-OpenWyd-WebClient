@@ -5,10 +5,12 @@
 // (wyd_selectserver_login, patch 0026): quem valida e responde é o servidor.
 //
 // A senha fica no campo e, por no máximo alguns segundos, na fila de envio. Não
-// vai para localStorage, clientEvidence, log nem URL. Só o nome da conta pode
-// ser lembrado, depois de um login aceito.
+// vai para clientEvidence, log nem URL. Com "Lembrar conta e senha" marcado, as
+// duas ficam no localStorage deste aparelho, só depois de um login aceito.
 window.WydLogin = (() => {
   const STORAGE_KEY = "wyd.account.v1";
+  const PASSWORD_KEY = "wyd.password.v1";
+  const PASSWORD = /^[\x20-\x7e\xa0-\xff]{4,11}$/;
   const SELECTCHAR_STATE = 5;   // ObjectManager::TM_SELECTCHAR_STATE
   const SELECTSERVER_STATE = 7; // ObjectManager::TM_SELECTSERVER_STATE
   const QUEUE_MS = 8000;   // painel original ainda não pronto
@@ -35,12 +37,24 @@ window.WydLogin = (() => {
     }
   }
 
-  function saveAccount(account) {
+  function savedPassword() {
     try {
-      if (account) localStorage.setItem(STORAGE_KEY, account);
-      else localStorage.removeItem(STORAGE_KEY);
+      const v = localStorage.getItem(PASSWORD_KEY);
+      return v && PASSWORD.test(v) ? v : "";
     } catch {
-      // Armazenamento bloqueado: o nome só não fica lembrado.
+      return "";
+    }
+  }
+
+  // Sem argumentos, esquece as duas.
+  function saveLogin(account = "", password = "") {
+    try {
+      for (const [key, value] of [[STORAGE_KEY, account], [PASSWORD_KEY, password]]) {
+        if (value) localStorage.setItem(key, value);
+        else localStorage.removeItem(key);
+      }
+    } catch {
+      // Armazenamento bloqueado: a conta só não fica lembrada.
     }
   }
 
@@ -98,7 +112,13 @@ window.WydLogin = (() => {
       reveal.setAttribute("aria-label", on ? "Ocultar a senha" : "Mostrar a senha");
     };
     reveal.addEventListener("click", () => setReveal(password.type === "password"));
-    const remember = el("input", { type: "checkbox", id: "wyd-remember", checked: true });
+    const remember = el("input", { type: "checkbox", id: "wyd-remember", checked: savedPassword() !== "" });
+    // Desmarcar esquece na hora, sem depender de outro login.
+    remember.addEventListener("change", () => { if (!remember.checked) saveLogin(); });
+    // A senha lembrada é da conta lembrada: não segue para outra.
+    account.addEventListener("input", () => {
+      if (password.value && password.value === savedPassword() && account.value.trim() !== savedAccount()) password.value = "";
+    });
     const message = el("p", { className: "wyd-login-message" });
     message.setAttribute("role", "status");
     const submit = el("button", { type: "submit", className: "wyd-login-submit", textContent: "Entrar" });
@@ -119,7 +139,7 @@ window.WydLogin = (() => {
       el("div", { className: "wyd-login-fields" }, field("Conta", account), field("Senha", password, reveal)),
       message,
       el("div", { className: "wyd-login-actions" },
-        el("label", { className: "wyd-login-remember" }, remember, "Lembrar a conta"), submit),
+        el("label", { className: "wyd-login-remember" }, remember, "Lembrar conta e senha"), submit),
       links);
     const root = el("section", { id: "wyd-login", className: "wyd-login", hidden: true }, form);
     root.setAttribute("aria-label", "Login");
@@ -162,6 +182,7 @@ window.WydLogin = (() => {
     ui.root.hidden = false;
     document.documentElement.toggleAttribute("data-login", true);
     ui.account.value ||= savedAccount();
+    if (ui.account.value === savedAccount()) ui.password.value ||= savedPassword();
     say(gameMessage());
     evidence.shown++;
     onViewport();
@@ -199,7 +220,7 @@ window.WydLogin = (() => {
       ui.account.focus();
       return;
     }
-    if (!/^[\x20-\x7e\xa0-\xff]{4,11}$/.test(password)) {
+    if (!PASSWORD.test(password)) {
       say("A senha do jogo tem de 4 a 11 caracteres.");
       ui.password.focus();
       return;
@@ -219,7 +240,8 @@ window.WydLogin = (() => {
     if (state !== SELECTSERVER_STATE) {
       if (waiting?.account && state === SELECTCHAR_STATE) {
         evidence.last = "accepted";
-        saveAccount(ui.remember.checked ? waiting.account : "");
+        if (ui.remember.checked) saveLogin(waiting.account, ui.password.value);
+        else saveLogin();
       }
       hide();
       return;

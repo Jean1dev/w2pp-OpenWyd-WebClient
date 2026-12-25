@@ -24,8 +24,9 @@ func init() {
 
 // staticHandler serves the built client from dir and, for paths absent there,
 // the operator's game data from assets (a volume directory or a bucket;
-// optional). Directory listings are disabled and HTML is never cached so a
-// rebuilt page is picked up immediately.
+// optional). Directory listings are disabled, HTML is never cached and
+// everything else is revalidated: without a Cache-Control header the browser
+// may reuse old scripts for hours after a deploy.
 func staticHandler(dir string, assets http.Handler) http.Handler {
 	site := http.FileServer(http.Dir(dir))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -33,6 +34,7 @@ func staticHandler(dir string, assets http.Handler) http.Handler {
 			http.NotFound(w, r)
 			return
 		}
+		w.Header().Set("Cache-Control", "no-cache")
 		if r.URL.Path == "/" || strings.HasSuffix(r.URL.Path, ".html") {
 			w.Header().Set("Cache-Control", "no-store")
 		}
@@ -43,10 +45,6 @@ func staticHandler(dir string, assets http.Handler) http.Handler {
 		}
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		if assets != nil && r.URL.Path != "/" && !exists(dir, r.URL.Path) {
-			// Same origin, same headers; the data is revalidated, not pinned.
-			if w.Header().Get("Cache-Control") == "" {
-				w.Header().Set("Cache-Control", "no-cache")
-			}
 			assets.ServeHTTP(w, r)
 			return
 		}

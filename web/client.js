@@ -319,6 +319,9 @@ async function fetchPortalLogin() {
   }
 }
 
+// "?v=…" desta página (tools/assemble_site.py): o runtime tem de ser do mesmo build.
+const BUILD = new URL(document.currentScript.src).search;
+
 function loadScript(src) {
   return new Promise((resolve, reject) => {
     const s = document.createElement("script");
@@ -479,7 +482,7 @@ async function start() {
   Loader.stage("Baixando o jogo…");
   try {
     await loadScript("openwyd_assets.js");
-    await loadScript("runtime.js");
+    await loadScript(`runtime.js${BUILD}`);
   } catch (error) {
     clearInterval(cacheWatch);
     throw error;

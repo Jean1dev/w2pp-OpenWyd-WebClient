@@ -120,6 +120,20 @@ func TestRemoteIPBehindProxy(t *testing.T) {
 	}
 }
 
+// A deploy must reach phones that already have the previous scripts.
+func TestSiteFilesAreRevalidated(t *testing.T) {
+	site := t.TempDir()
+	write(t, site, "client.html", "page")
+	write(t, site, "client.js", "script")
+	h := newHarness(t, func(c *config.Config) { c.StaticDir = site })
+	for path, want := range map[string]string{"/client.html": "no-store", "/client.js": "no-cache", "/client.js?v=1": "no-cache"} {
+		resp, _ := get(t, h.srv.URL+path, nil)
+		if resp.StatusCode != http.StatusOK || resp.Header.Get("Cache-Control") != want {
+			t.Errorf("%s: %d %q, want %q", path, resp.StatusCode, resp.Header.Get("Cache-Control"), want)
+		}
+	}
+}
+
 func TestAssetLoaderRevalidation(t *testing.T) {
 	for _, inSite := range []bool{true, false} {
 		site, assets := t.TempDir(), t.TempDir()

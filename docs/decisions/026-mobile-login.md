@@ -19,9 +19,11 @@ Formulário HTML (`web/login.js`, `web/login.css`), só no layout mobile, aprova
 ## Senha
 
 - Fica no campo até o login ser aceito ou o formulário fechar, e na fila de envio por no máximo 8 s. O vetor de bytes é zerado depois da chamada; a cópia que o `ccall` faz na pilha do WASM é sobrescrita pelo uso, não apagada.
-- Nunca vai para `localStorage`, `clientEvidence`, log ou URL.
+- Nunca vai para `clientEvidence`, log ou URL.
 - Os campos usam `autocomplete` (`username`, `current-password`), para o gerenciador de senhas do aparelho.
-- O nome da conta fica em `localStorage` (`wyd.account.v1`) só depois de um login aceito e com "Lembrar a conta" marcado; desmarcado, é apagado.
+- **Revisão de 25/12/2026, a pedido do dono do projeto:** com "Lembrar conta e senha" marcado, a conta (`wyd.account.v1`) e a senha (`wyd.password.v1`) ficam no `localStorage` do aparelho, só depois de um login aceito. É uma exceção consciente à regra do `AGENTS.md` de credenciais apenas transitórias em memória; vale só para este formulário, e o PIN continua nunca guardado.
+  - A opção começa desmarcada; desmarcá-la apaga as duas na hora. A senha lembrada não é usada com outra conta.
+  - Risco aceito: o texto fica sem cifra. Quem usa o aparelho desbloqueado, ou um script injetado na página, pode lê-la. Cifrar com uma chave guardada no mesmo aparelho não mudaria isso. O CSP só permite scripts da própria origem.
 
 ## Limites
 
