@@ -1,0 +1,160 @@
+Shop and bank for the phone page (ADR 032): the bag exports of patch 0041 also
+read the shop and bank grids, and buy, sell, store, take back and move gold run
+the original handlers (BuyItem, SellItem and message box 890, automove, and the
+gold box). No new packet and no rule of its own: the server decides.
+
+diff --git a/webclient/client-wasm/compat/src/wyd_client_entry.cpp b/webclient/client-wasm/compat/src/wyd_client_entry.cpp
+index 958e098..9e3e718 100644
+--- a/webclient/client-wasm/compat/src/wyd_client_entry.cpp
++++ b/webclient/client-wasm/compat/src/wyd_client_entry.cpp
+@@ -1888,6 +1888,7 @@ bool WydBagPageOpen(int page) {
+ }
+ 
+ // place 0: worn, slot 1-15. place 1: carried, slot = page * 15 + x + 5 * y.
++// place 2: on sale, slot = x + 5 * y (the list has 27). place 3: stored, slot = page * 40 + x + 5 * y.
+ // Items bigger than a cell answer only at their first cell.
+ SGridControlItem* WydBagItem(TMFieldScene* f, int place, int slot) {
+   if (!f || !g_pObjectManager) return nullptr;
+@@ -1895,9 +1896,10 @@ SGridControlItem* WydBagItem(TMFieldScene* f, int place, int slot) {
+   if (place == 0 && slot >= 1 && slot < 16) {
+     SGridControl* grid = WydEquipGrid(f, slot);
+     it = grid ? grid->GetItem(0, 0) : nullptr;
+-  } else if (place == 1 && slot >= 0 && slot < 60 && WydBagPageOpen(slot / 15)) {
+-    SGridControl* grid = f->m_pGridInvList[slot / 15];
+-    const int x = slot % 15 % 5, y = slot % 15 / 5;
++  } else if ((place == 1 && slot >= 0 && slot < 60 && WydBagPageOpen(slot / 15)) ||
++             (place == 2 && slot >= 0 && slot < 27) || (place == 3 && slot >= 0 && slot < 120)) {
++    SGridControl* grid = place == 1 ? f->m_pGridInvList[slot / 15] : place == 2 ? f->m_pGridShop : f->m_pCargoGridList[slot / 40];
++    const int cell = place == 1 ? slot % 15 : slot % 40, x = cell % 5, y = cell / 5;
+     it = grid ? grid->GetItem(x, y) : nullptr;
+     if (it && (it->m_nCellIndexX != x || it->m_nCellIndexY != y)) it = nullptr;
+   }
+@@ -1925,13 +1927,14 @@ bool WydBagUsable(SGridControlItem* it) {
+ }
+ 
+ // The item, when it is still the one the page shows and the player could act
+-// on it: alive, nothing on the cursor, no box or window (party list aside).
+-SGridControlItem* WydBagTarget(int place, int slot, int index) {
++// on it: alive, nothing on the cursor, no box or window other than `windows`
++// (wyd_field_open_panels bits; the party list by default).
++SGridControlItem* WydBagTarget(int place, int slot, int index, unsigned int windows = 1u << 9) {
+   TMFieldScene* f = WydField();
+   if (!f || !f->m_pMyHuman || !g_pCursor || !g_pEventTranslator || !f->m_pGridInv ||
+       g_pObjectManager->m_stMobData.CurrentScore.Hp <= 0 ||
+       g_pCursor->GetStyle() != ECursorStyle::TMC_CURSOR_HAND || g_pCursor->m_pAttachedItem ||
+-      wyd_scene_msgbox_message() || (wyd_field_open_panels() & ~(1u << 9)))
++      wyd_scene_msgbox_message() || (wyd_field_open_panels() & ~windows))
+     return nullptr;
+   SGridControlItem* it = WydBagItem(f, place, slot);
+   return it && it->m_pItem->sIndex == index && it->m_GCObj.dwColor != 0xFFFF0000 ? it : nullptr;
+@@ -2085,3 +2088,110 @@ extern "C" WYD_EXPORT int wyd_bag_discard(int slot, int index) {
+   f->OnControlEvent(f->m_pMessageBox->GetControlID(), 0);
+   return 1;
+ }
++
++// ---- Shop and bank for the phone page (ADR 032) ----
++// Same rules as the bag: SGridControl::BuyItem, SellItem and message box 890,
++// automove (Ctrl + click) and the gold box, as the mouse drives them.
++extern "C" int wyd_bag_counter();
++
++namespace {
++// Shop, bank, skills, bag, character and party windows.
++constexpr unsigned int kCounterWindows = 1u << 3 | 1u << 4 | 1u << 6 | 1u << 7 | 1u << 8 | 1u << 9;
++
++SGridControlItem* WydCounterTarget(int counter, int place, int slot, int index) {
++  return wyd_bag_counter() == counter ? WydBagTarget(place, slot, index, kCounterWindows) : nullptr;
++}
++
++bool WydBagFits(SGridControl* grid, STRUCT_ITEM* item) {
++  int size = BASE_GetItemAbility(item, EF_GRID);
++  if (size < 0 || size > 7) size = 0;
++  return grid && grid->CanAddItemInEmpty(g_pItemGridXY[size][0], g_pItemGridXY[size][1]).x >= 0;
++}
++
++// Turns the bag to a page with room: BuyItem and automove try that one first,
++// and the pages after it without checking that they are unlocked.
++bool WydBagTurnToRoom(TMFieldScene* f, STRUCT_ITEM* item) {
++  for (int page = 0; page < 4; ++page)
++    if (WydBagPageOpen(page) && WydBagFits(f->m_pGridInvList[page], item)) return WydBagTurnTo(f, page);
++  return false;
++}
++}  // namespace
++
++// 1 a shop is open, 2 the bank is open, 0 none. The bank comes first:
++// SetVisibleCargo(0) shows an empty shop panel, which GRID_SELL tells apart.
++extern "C" WYD_EXPORT int wyd_bag_counter() {
++  TMFieldScene* f = WydField();
++  if (!f || !f->m_pInvenPanel || !f->m_pInvenPanel->IsVisible()) return 0;
++  if (f->m_pCargoPanel && f->m_pCargoPanel->IsVisible())
++    return f->m_pAutoTrade && f->m_pAutoTrade->IsVisible() ? 0 : 2;
++  return f->m_pShopPanel && f->m_pShopPanel->IsVisible() && f->m_pGridInvList[0] &&
++         f->m_pGridInvList[0]->m_eGridType == TMEGRIDTYPE::GRID_SELL && !f->m_bIsUndoShoplist ? 1 : 0;
++}
++
++// The bag button of the original HUD: closes the bag with the shop or bank.
++extern "C" WYD_EXPORT int wyd_bag_counter_close() {
++  if (!wyd_bag_counter()) return 0;
++  TMFieldScene* f = WydField();
++  f->OnControlEvent(B_EQUIP, 0);
++  if (f->m_pCargoPanel1) f->m_pCargoPanel1->SetVisible(0);
++  return wyd_bag_counter() ? 0 : 1;
++}
++
++// Results as the bag actions: 1 sent, 0 not now, -1 no room.
++extern "C" WYD_EXPORT int wyd_bag_buy(int slot, int index) {
++  SGridControlItem* it = WydCounterTarget(1, 2, slot, index);
++  if (!it) return 0;
++  if (!WydBagTurnToRoom(WydField(), it->m_pItem)) return -1;
++  it->m_pGridControl->BuyItem(slot % 5, slot / 5);
++  return 1;
++}
++
++// The page asks the player first.
++extern "C" WYD_EXPORT int wyd_bag_sell(int slot, int index) {
++  SGridControlItem* it = WydCounterTarget(1, 1, slot, index);
++  TMFieldScene* f = WydField();
++  if (!it || !f->m_pMessageBox) return 0;
++  g_pEventTranslator->m_bCtrl = 0;  // Ctrl sells without the box and ignores the page
++  g_pCursor->AttachItem(it);
++  f->m_pGridShop->SellItem(0, 0, 514, 0);
++  g_pCursor->DetachItem();
++  if (wyd_scene_msgbox_message() != 890 || SGridControl::m_pSellItem != it) return 0;
++  f->m_pMessageBox->SetVisible(0);
++  f->OnControlEvent(f->m_pMessageBox->GetControlID(), 0);
++  return 1;
++}
++
++// place 1: from the bag to the bank. place 3: from the bank to the bag.
++extern "C" WYD_EXPORT int wyd_bag_store(int place, int slot, int index) {
++  if (place != 1 && place != 3) return 0;
++  SGridControlItem* it = WydCounterTarget(2, place, slot, index);
++  if (!it) return 0;
++  TMFieldScene* f = WydField();
++  if (place == 3 ? !WydBagTurnToRoom(f, it->m_pItem)
++                 : !WydBagFits(f->m_pCargoGridList[0], it->m_pItem) && !WydBagFits(f->m_pCargoGridList[1], it->m_pItem) &&
++                       !WydBagFits(f->m_pCargoGridList[2], it->m_pItem))
++    return -1;
++  return it->m_pGridControl->automove(it->m_nCellIndexX, it->m_nCellIndexY) ? 1 : 0;
++}
++
++// Gold between the bag and the bank. out 0: deposit, 1: withdraw.
++extern "C" WYD_EXPORT int wyd_bag_gold(int out, int amount) {
++  TMFieldScene* f = WydField();
++  if (wyd_bag_counter() != 2 || amount <= 0 || !f->m_pMyHuman || !f->m_pInputGoldPanel ||
++      g_pObjectManager->m_stMobData.CurrentScore.Hp <= 0 || wyd_scene_msgbox_message() ||
++      (wyd_field_open_panels() & ~kCounterWindows) ||
++      amount > (out ? g_pObjectManager->m_nCargoCoin : g_pObjectManager->m_stMobData.Coin))
++    return 0;
++  auto* input = static_cast<SEditableText*>(f->m_pControlContainer->FindControl(E_INPUT_GOLD));
++  if (!input) return 0;
++  f->OnControlEvent(out ? B_CARGO_MONEY : B_MONEY, 0);
++  if (!f->m_pInputGoldPanel->IsVisible()) return 0;
++  char text[12]{};
++  std::snprintf(text, sizeof(text), "%d", amount);
++  input->SetText(text);
++  f->OnControlEvent(B_IG_OK, 0);
++  if (!f->m_pInputGoldPanel->IsVisible()) return 1;
++  f->m_pInputGoldPanel->SetVisible(0);
++  input->SetText(const_cast<char*>(""));
++  return 0;
++}

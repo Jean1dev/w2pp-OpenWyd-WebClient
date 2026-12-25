@@ -1438,3 +1438,12 @@ Estados permitidos: Pendente, Em andamento, Bloqueada (motivo específico), Vali
 - **Comandos e resultados:** `verify_mobile_ui.mjs` 344/344 (controles 150, login 40, PIN 24, seleção 48, automático 32, inventário 48, desktop 2; runtime falso, emulação Chromium); `settings:ui` 26, `loading:ui` 33, `chat:ui` 24 sem falha em Chromium, antes da mudança da senha (Firefox ausente); testes Go do gateway e 16 testes Python sem falha; site montado com o runtime real carrega todos os arquivos versionados e o `.wasm`; `check_public_exports`: 0 problemas.
 - **Não executado:** aparelho real e servidor real.
 - **Próximo passo:** depois de publicar, conferir no iPhone os ícones, a bolsa, a faixa preta e o login lembrado.
+
+## Sessão de 25/12/2026 — loja e banco no celular
+
+- **Relato do usuário:** o PR #60 resolveu a versão antiga no celular ("Resolvido, pode seguir para a próxima etapa").
+- **Decisão:** [ADR 032](decisions/032-mobile-counter.md).
+- **Arquivos:** `patches/openwyd/0042-counter.patch`, `web/bag.js`, `web/bag.css`, `tools/verify_mobile_ui.mjs` (parte `counter`), ADR 032.
+- **Comandos e resultados:** `verify_mobile_ui.mjs` 402/402 (controles 150, login 40, PIN 24, seleção 48, automático 32, inventário 48, loja e banco 58, desktop 2; runtime falso, emulação Chromium); `settings:ui` 26, `loading:ui` 33, `chat:ui` 24 sem falha em Chromium (Firefox ausente); 16 testes Python; build real com os patches 0001–0042, 0 símbolos indefinidos; `check_public_exports`: 0 problemas.
+- **Não executado:** loja e banco com dataset, servidor e aparelho reais.
+- **Próximo passo:** no iPhone, comprar uma poção, vender um item barato, guardar e retirar um item e um pouco de gold; relogar e conferir.
