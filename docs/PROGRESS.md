@@ -1447,3 +1447,12 @@ Estados permitidos: Pendente, Em andamento, Bloqueada (motivo específico), Vali
 - **Comandos e resultados:** `verify_mobile_ui.mjs` 402/402 (controles 150, login 40, PIN 24, seleção 48, automático 32, inventário 48, loja e banco 58, desktop 2; runtime falso, emulação Chromium); `settings:ui` 26, `loading:ui` 33, `chat:ui` 24 sem falha em Chromium (Firefox ausente); 16 testes Python; build real com os patches 0001–0042, 0 símbolos indefinidos; `check_public_exports`: 0 problemas.
 - **Não executado:** loja e banco com dataset, servidor e aparelho reais.
 - **Próximo passo:** no iPhone, comprar uma poção, vender um item barato, guardar e retirar um item e um pouco de gold; relogar e conferir.
+
+## Sessão de 25/12/2026 — personagem e skills no celular; loja sem corte
+
+- **Relato do usuário:** seguir para a próxima etapa; depois, print de uma loja cheia com a última linha cortada.
+- **Decisão:** [ADR 033](decisions/033-mobile-hero.md).
+- **Arquivos:** novos `patches/openwyd/0043-hero.patch`, `web/hero.js`, `web/hero.css`, `web/more.js`; `web/bag.js`, `web/bag.css`, `web/mobile-hud.js`, `web/client.js`, `web/client.html`, `tools/verify_mobile_ui.mjs` (parte `hero`; loja e banco medidos com as margens de um iPhone e com arraste real), ADR 033.
+- **Comandos e resultados:** `verify_mobile_ui.mjs` 484/484 (controles 152, login 40, PIN 24, seleção 48, automático 32, inventário 48, loja e banco 68, personagem 70, desktop 2; runtime falso, emulação Chromium); `settings:ui` 26, `loading:ui` 33, `chat:ui` 24 sem falha em Chromium (Firefox ausente); testes Python sem falha; build real com os patches 0001–0043, 0 símbolos indefinidos; `check_public_exports`: 0 problemas.
+- **Não executado:** dataset, servidor e aparelho reais. O usuário mostrou a loja aberta no aparelho, mas não relatou o resultado de comprar, vender ou usar o banco.
+- **Próximo passo:** no iPhone, ver uma loja cheia; gastar um ponto, colocar uma skill em um botão, aprender uma skill e relogar para conferir.
