@@ -33,6 +33,11 @@ const FAKE_RUNTIME = `
     "2:26": [1101, 0, 0, 0, "Machado", ["Ataque 90"]], "3:0": [1400, 0, 5, 0, "Arco +5", ["Ataque 70"]], "3:119": [401, 3, 0, 0, "Po\xe7\xe3o", []] },
     str(t) { Module.HEAPU8.set([...t].map(c => c.charCodeAt(0)).concat(0), 1024); return 1024; },
     act(kind, slot, item) { bag.log.push([kind, slot, item].join(":")); return bag.result; } };
+  // Personagem: pontos livres (atributo, maestria, skill), atributos e textos do jogo.
+  const hero = window.hero = { points: [5, 3, 10, 45, 12, 30, 28], special: [[10, 20], [0, 60], [19, 20], [5, 60]], master: false, log: [], ok: 1, passive: [5002],
+    text: ["Foema", "", "Magia", "Magia_Negra", "Magia_Especial", "Magia_Branca", "", "", "", "", "120", "340", "88", "110%", "4.0%", "3", "Magia Branca", "Magia Negra", "Magia Especial"] };
+  Object.assign(bag.items, { "4:0": [5000, 0, 0, 0, "Flecha_M\xe1gica", ["Alcance 5", "Mana 10"]], "4:2": [5002, 0, 0, 0, "Dom\xednio", ["Passiva"]], "4:9": [5009, 0, 0, 0, "Raio", []], "4:24": [5400, 0, 0, 0, "Avan\xe7ada", []],
+    "5:0": [5000, 0, 0, 0, "Flecha_M\xe1gica", []], "5:1": [5001, 0, 0, 0, "Cura", ["Alcance 3", ...Array(12).fill(""), "Pontos : 4"]], "5:7": [5007, 0, 0, 0, "Mestra", []] });
   const world = window.world = {
     list: [], cursor: [0, 0], hover: 0, L: false, R: false, moving: false, panels: 0, slot: -1, log: [], auto: [0, 2, 30, 30], autoLog: [],
     at(id) { return id === 7 ? { sx: Module.canvas.width / 2, sy: Module.canvas.height / 2, x: 100, y: 100 } : world.list.find(e => e.id === id); },
@@ -101,6 +106,15 @@ const FAKE_RUNTIME = `
     _wyd_bag_unequip: (s, i) => bag.act("unequip", s, i),
     _wyd_bag_discard: (s, i) => bag.act("discard", s, i),
     _wyd_bag_quick: (s, i, q) => { belt.quick[q] = [i, 1]; return bag.act("quick" + q, s, i); },
+    _wyd_hero_points: i => hero.points[i] ?? 0,
+    _wyd_hero_text: i => bag.str(i >= 6 && i <= 9 ? hero.special[i - 6].map(n => String(n).padStart(3)).join("/") : hero.text[i] ?? ""),
+    _wyd_hero_spend: k => { hero.log.push("spend:" + k); return hero.ok; },
+    _wyd_hero_passive: i => hero.passive.includes(i) ? 1 : 0,
+    _wyd_hero_assign: (s, i, b) => { hero.log.push("assign:" + [s, i, b].join(":")); if (hero.ok === 1) belt.items[b] = i; return hero.ok; },
+    _wyd_hero_unassign: b => { hero.log.push("unassign:" + b); delete belt.items[b]; return 1; },
+    _wyd_hero_learn: (s, i) => { hero.log.push("learn:" + s + ":" + i); return hero.ok; },
+    _wyd_hero_leave: () => { hero.log.push("leave"); hero.master = false; world.panels = 0; return 1; },
+    _wyd_field_skillmaster_visible: () => hero.master ? 1 : 0,
     // Loja e banco: o runtime também só pede; a resposta vem no teste.
     _wyd_bag_counter: () => window.fakeInField ? bag.counter : 0,
     _wyd_bag_counter_close: () => { bag.log.push("close"); bag.counter = 0; world.panels = 0; return 1; },
@@ -119,6 +133,8 @@ const FAKE_RUNTIME = `
     _wyd_field_human_x: id => world.at(id)?.x ?? -1, _wyd_field_human_y: id => world.at(id)?.y ?? -1,
     _wyd_field_human_next: after => Math.min(...world.list.map(e => e.id).filter(i => i > after), Infinity) % Infinity || 0,
     _wyd_field_human_attackable: id => world.at(id)?.mob ? 1 : 0,
+    _wyd_field_human_life: id => world.at(id)?.life ?? 100,
+    _wyd_field_auto_target: () => world.auto[0] ? world.autoTarget ?? 0 : 0,
     _wyd_field_hover_human_id: () => world.hover,
     _wyd_field_hover_entity: () => world.hover ? 1 : 0,
     _wyd_field_pick_at: (x, y) => { world.cursor = [x, y]; return 1; },
@@ -237,6 +253,11 @@ function check(name, ok, detail = '') {
 }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
+// Margens de um iPhone deitado, que a emulação informa como zero.
+const notch = (page, on) => page.evaluate(on => {
+  for (const q of ['.wyd-bag', '.wyd-hero']) document.querySelector(q).style.padding = on ? '4px 65px 25px' : '';
+}, on);
+
 async function ready(page) {
   for (let i = 0; i < 200; i++) {
     if (await page.evaluate(() => !!(window.clientEvidence?.ready && window.fake?.bootCanvas))) return;
@@ -281,7 +302,7 @@ function toScreen(box, boot, lx, ly) {
 }
 
 const browser = await chromium.launch({ headless: true });
-// Partes independentes, para rodar em paralelo: --part=controls|login|pin|select|auto|bag|counter|desktop.
+// Partes independentes, para rodar em paralelo: --part=controls|login|pin|select|auto|bag|counter|hero|desktop.
 const part = process.argv.find(a => a.startsWith('--part='))?.slice(7);
 const phones = name => !part || part === name ? ['Pixel 7', 'iPhone 14'] : [];
 
@@ -420,8 +441,9 @@ for (const deviceName of phones('controls')) {
   // Com uma janela do jogo aberta (loja, banco), o botão é a tecla original.
   await page.evaluate(() => { world.panels = 8; });
   await hud('Inventário (I)', [0x49, 0x69]);
-  await page.evaluate(() => { world.panels = 0; });
   await hud('Skills (S)', [0x53, 0x73]);
+  await hud('Personagem (C)', [0x43, 0x63]);
+  await page.evaluate(() => { world.panels = 0; });
   await hud('Atalho Q', [0x51, 0x71]);
   await hud('Página da barra (Z)', [0x5a, 0x7a]);
   await hud('Fechar / voltar', [0x1b, 0x1b]);
@@ -584,6 +606,60 @@ for (const deviceName of phones('controls')) {
   await sleep(300);
   l = await log();
   check(`${deviceName}: ataca no meio da caminhada e volta a andar`, l.join() === 'walk,up,attack:1002,up,walk,up' && await released(), l.join());
+
+  // Alvo: nome, vida e marca; "Alvo" só escolhe, o ataque vai no escolhido.
+  const next = hudBtn('Trocar de alvo');
+  const bar = () => page.evaluate(() => {
+    const b = document.querySelector('.wyd-target'), m = document.querySelector('.wyd-target-mark'), c = Module.canvas.getBoundingClientRect();
+    const r = m.getBoundingClientRect();
+    return { on: !!b.offsetWidth, life: b.querySelector('b').textContent, fill: b.querySelector('i').style.transform, id: WydPad.state().target,
+      mark: m.offsetWidth ? Math.round((r.left + r.width / 2 - c.left) * Module.canvas.width / c.width) : -1 };
+  });
+  const tapNext = async () => { await next.tap(); await sleep(200); return bar(); };
+  await setWorld([npc(1001, W / 2 + 40, H / 2)]);
+  await sleep(200);
+  let b0 = await tapNext();
+  check(`${deviceName}: sem monstro não há alvo`, !b0.on && b0.mark === -1, JSON.stringify(b0));
+  await setWorld([{ ...mob(1002, W / 2 + 150, H / 2, 103), life: 71.2 }, mob(1003, W / 2 - 100, H / 2, 98), mob(1004, W / 2, H / 2 - 100, 107)]);
+  const order = [];
+  for (let i = 0; i < 4; i++) order.push(await tapNext());
+  check(`${deviceName}: Alvo percorre do mais próximo ao mais distante e recomeça, sem clicar`, order.map(o => o.id).join() === '1003,1002,1004,1003'
+    && (await mouse()).length === 0, order.map(o => o.id).join());
+  check(`${deviceName}: vida e marca acompanham o alvo`, order[1].life === '72%' && order[1].fill === 'scaleX(0.712)' && Math.abs(order[1].mark - (W / 2 + 150)) <= 2, JSON.stringify(order[1]));
+  await tapNext();
+  await hold(attack, 0, 0, 100);
+  l = await log();
+  check(`${deviceName}: o ataque vai no alvo escolhido, não no mais próximo`, l.join() === 'attack:1002,up', l.join());
+  if (process.env.MOBILE_SHOT) await page.screenshot({ path: `${process.env.MOBILE_SHOT}-alvo-${deviceName.replace(/\s/g, '')}.png` });
+  await page.evaluate(() => { world.list = world.list.filter(e => e.id !== 1002); });
+  await sleep(200);
+  check(`${deviceName}: alvo morto some`, !(await bar()).on);
+  const cr = await page.evaluate(() => { const c = Module.canvas.getBoundingClientRect(); return { x: c.left, y: c.top, k: c.width / Module.canvas.width }; });
+  await t.tap(cr.x + (W / 2) * cr.k, cr.y + (H / 2 - 80) * cr.k);
+  await sleep(300);
+  b0 = await bar();
+  check(`${deviceName}: tocar no monstro também o torna alvo`, b0.id === 1004 && b0.on, JSON.stringify(b0));
+  await page.evaluate(() => { world.auto[0] = 1; world.autoTarget = 1003; });
+  await sleep(200);
+  b0 = await bar();
+  check(`${deviceName}: com o macro ligado, mostra o alvo dele`, b0.id === 1003, JSON.stringify(b0));
+  await page.evaluate(() => { world.auto[0] = 0; world.autoTarget = 0; world.panels = 1 << 7; });
+  await sleep(200);
+  check(`${deviceName}: janela do jogo esconde o alvo`, !(await bar()).on);
+  await page.evaluate(() => { world.panels = 0; });
+  for (const [w, h] of [[landscape.width, landscape.height], [667, 285]]) {
+    await page.setViewportSize({ width: w, height: h });
+    await sleep(250);
+    const hit = await page.evaluate(() => {
+      const r = q => [...document.querySelectorAll(q)].filter(x => x.offsetWidth).map(x => x.getBoundingClientRect());
+      const over = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
+      const next = r('.wyd-hud-next')[0], panel = r('.wyd-target')[0], others = r('.wyd-hud-btn:not(.wyd-hud-next), .wyd-stick, .wyd-vitals');
+      return [panel, next].map(a => a ? others.filter(o => over(a, o)).length : -1).concat(over(panel, next), next.top >= 0);
+    });
+    check(`${deviceName}: alvo e botão não cobrem os outros (${w}x${h})`, hit.join() === '0,0,false,true', hit.join());
+  }
+  await page.setViewportSize(landscape);
+  await sleep(250);
 
   // Skills: 1 ofensiva (monstro), 2 de apoio (chão), 3 vazia; 0 na segunda página.
   const tapBtn = async title => { const b = await hudBtn(title).boundingBox(); await t.tap(b.x + b.width / 2, b.y + b.height / 2); await sleep(500); };
@@ -1322,8 +1398,10 @@ for (const deviceName of phones('counter')) {
   const open = async (counter, panels) => { await page.evaluate(([c, p]) => { bag.counter = c; world.panels = p; }, [counter, panels]); await sleep(250); };
   const shot = n => process.env.MOBILE_SHOT && page.screenshot({ path: `${process.env.MOBILE_SHOT}-counter-${n}-${deviceName.replace(/\s/g, '')}.png` });
   const fits = async what => {
-    for (const h of [view.height, 285]) {
-      await page.setViewportSize({ width: h === 285 ? 667 : view.width, height: h });
+    // 852x393: iPhone com entalhe (notch() reserva as margens dele).
+    for (const [w, h] of [[view.width, view.height], [852, 393], [667, 285]]) {
+      await page.setViewportSize({ width: w, height: h });
+      await notch(page, w === 852);
       await sleep(200);
       const s = await page.evaluate(() => {
         const box = document.querySelector('.wyd-bag-box').getBoundingClientRect(), grid = document.querySelector('.wyd-bag-grid');
@@ -1334,7 +1412,7 @@ for (const deviceName of phones('counter')) {
           out: rects.filter(r => r.bottom > box.bottom || r.right > box.right || r.top < box.top).length,
           over: rects.filter((r, i) => rects.some((q, j) => j > i && r.left < q.right - 1 && q.left < r.right - 1 && r.top < q.bottom - 1 && q.top < r.bottom - 1)).length };
       });
-      check(`${deviceName}: ${what} cabe na tela, sem sobrepor (altura ${h})`, s.in && !s.small && !s.out && !s.over, JSON.stringify(s));
+      check(`${deviceName}: ${what} cabe na tela, sem sobrepor (${w}x${h})`, s.in && !s.small && !s.out && !s.over, JSON.stringify(s));
       await shot(`${what}-${h}`);
     }
     await page.setViewportSize(view);
@@ -1349,6 +1427,20 @@ for (const deviceName of phones('counter')) {
   check(`${deviceName}: a loja abre a tela sozinha, com abas e 27 espaços`, await shown() && await texts('.wyd-bag-tab') === 'Loja,Bolsa'
     && await page.locator('.wyd-bag-cell:visible').count() === 27, await texts('.wyd-bag-tab'));
   await cell(0);
+  const whole = q => page.evaluate(q => {
+    const g = document.querySelector(q).getBoundingClientRect();
+    return [...document.querySelectorAll(`${q} button`)].filter(b => b.offsetWidth).map(b => b.getBoundingClientRect()).filter(r => r.bottom > g.bottom + 1 || r.right > g.right + 1).length;
+  }, q);
+  const cuts = [];
+  for (const [w, h] of [[view.width, view.height], [852, 393], [667, 285]]) {
+    await page.setViewportSize({ width: w, height: h });
+    await notch(page, w === 852);
+    await sleep(200);
+    cuts.push(await whole('.wyd-bag-grid'));
+  }
+  await notch(page, false);
+  await page.setViewportSize(view);
+  check(`${deviceName}: os 27 itens da loja aparecem inteiros, sem rolar`, cuts.join() === '0,0,0', cuts.join());
   check(`${deviceName}: item à venda mostra o preço do jogo e só Comprar`, await texts('.wyd-bag-price') === 'Preço : 105 (Imposto:5%)'
     && await texts('.wyd-bag-lines p') === 'Recupera HP' && await actions() === '✕,Comprar', await actions());
   await fits('loja');
@@ -1406,6 +1498,31 @@ for (const deviceName of phones('counter')) {
   check(`${deviceName}: o banco abre com três páginas e 40 espaços`, await shown() && await texts('.wyd-bag-tab') === 'Banco,Bolsa,1,2,3'
     && await page.locator('.wyd-bag-cell:visible').count() === 40 && await actions() === '✕,Guardar gold,Retirar gold', await actions());
   await fits('banco');
+  await page.setViewportSize({ width: 852, height: 393 });
+  await notch(page, true);
+  await sleep(300);
+  const bankCut = await whole('.wyd-bag-grid');
+  await notch(page, false);
+  await page.setViewportSize({ width: 667, height: 285 });
+  await sleep(200);
+  const more = page.locator('.wyd-bag .wyd-more');
+  const from = [await more.textContent(), await whole('.wyd-bag-grid')];
+  // Arraste de verdade: o toque do Playwright rolaria a lista sozinho.
+  const g = await page.locator('.wyd-bag-grid').boundingBox();
+  const cdp = await context.newCDPSession(page);
+  const finger = (type, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: g.x + 60, y }] });
+  await finger('touchStart', g.y + 130);
+  for (let i = 1; i <= 10; i++) { await finger('touchMove', g.y + 130 - 8 * i); await sleep(16); }
+  await finger('touchEnd');
+  await sleep(300);
+  const dragged = await page.evaluate(() => document.querySelector('.wyd-bag-grid').scrollTop);
+  for (let i = 0; i < 5 && await more.textContent() === '▼'; i++) { await more.tap(); await sleep(200); }
+  const to = [await more.textContent(), await whole('.wyd-bag-grid')];
+  await more.tap();
+  check(`${deviceName}: banco inteiro na tela; na menor, arrasta ou usa o botão`, bankCut === 0 && from[0] === '▼' && from[1] > 0 && dragged > 20
+    && to.join() === '▲,0' && await page.evaluate(() => document.querySelector('.wyd-bag-grid').scrollTop) === 0, JSON.stringify({ bankCut, from, dragged, to }));
+  await page.setViewportSize(view);
+  await sleep(200);
   await cell(0);
   s = await actions();
   await press('Retirar');
@@ -1448,6 +1565,174 @@ for (const deviceName of phones('counter')) {
   await page.tap(inv);
   check(`${deviceName}: o jogo fecha o banco e a bolsa volta ao normal`, gone && await texts('.wyd-bag-tab') === '1,2,3,4,Equipados'
     && await page.locator('.wyd-bag-cell:visible').count() === 15 && errors.length === 0, errors.join(' | '));
+  await context.close();
+}
+
+for (const deviceName of phones('hero')) {
+  console.log(`\n# personagem e skills — ${deviceName}`);
+  const d = devices[deviceName];
+  const view = { width: d.viewport.height, height: d.viewport.width };
+  const context = await browser.newContext({ ...d, viewport: view, screen: view });
+  const page = await context.newPage();
+  page.setDefaultTimeout(5000);
+  const errors = [];
+  page.on('pageerror', e => errors.push(String(e)));
+  await page.goto(base);
+  await ready(page);
+  const hudBtn = t => page.tap(`.wyd-hud-btn[title="${t}"]`);
+  const press = label => page.locator('.wyd-hero button:visible', { hasText: new RegExp(`^${label}$`) }).tap();
+  const plus = name => page.locator(`.wyd-hero-plus[aria-label="Mais ${name}"]`);
+  const shown = () => page.locator('#wyd-hero').isVisible();
+  const log = () => page.evaluate(() => hero.log.splice(0).join());
+  const texts = q => page.evaluate(q => [...document.querySelectorAll(q)].filter(b => b.offsetWidth).map(b => b.textContent).join(), q);
+  const note = () => page.locator('.wyd-hero-note').textContent();
+  const shot = n => process.env.MOBILE_SHOT && page.screenshot({ path: `${process.env.MOBILE_SHOT}-hero-${n}-${deviceName.replace(/\s/g, '')}.png` });
+  const fits = async what => {
+    // 852x393: iPhone com entalhe (notch() reserva as margens dele).
+    for (const [w, h] of [[view.width, view.height], [852, 393], [667, 285]]) {
+      await page.setViewportSize({ width: w, height: h });
+      await notch(page, w === 852);
+      await sleep(200);
+      const s = await page.evaluate(() => {
+        const box = document.querySelector('.wyd-hero-box').getBoundingClientRect();
+        const all = [...document.querySelectorAll('.wyd-hero button')].filter(x => x.offsetWidth);
+        const rects = all.filter(x => !x.closest('.wyd-hero-list, .wyd-hero-stats')).map(x => x.getBoundingClientRect());
+        const detail = document.querySelector('.wyd-hero-detail');
+        return { in: box.top >= 0 && box.left >= 0 && box.bottom <= innerHeight && box.right <= innerWidth,
+          small: all.map(x => x.getBoundingClientRect()).filter(r => r.width < 40 || r.height < 40).length,
+          out: rects.filter(r => r.bottom > box.bottom || r.right > box.right || r.top < box.top).length,
+          detail: !detail.offsetWidth || detail.offsetHeight >= 36,
+          over: rects.filter((r, i) => rects.some((q, j) => j > i && r.left < q.right - 1 && q.left < r.right - 1 && r.top < q.bottom - 1 && q.top < r.bottom - 1)).length };
+      });
+      check(`${deviceName}: ${what} cabe na tela, sem sobrepor (${w}x${h})`, s.in && !s.small && !s.out && !s.over && s.detail, JSON.stringify(s));
+      await shot(`${what}-${h}`);
+    }
+    await page.setViewportSize(view);
+    await sleep(100);
+  };
+  await page.evaluate(() => { window.fakeInField = true; vit.score = [640, 1280, 90, 400, 119, 1000, 0b1000000101, 0]; fake.keys.length = 0; });
+  await sleep(500);
+
+  // Pontos.
+  await hudBtn('Personagem (C)');
+  await sleep(200);
+  let s = await texts('.wyd-hero-stat');
+  check(`${deviceName}: o botão abre a tela sem tecla, com atributos e maestrias`, await shown() && await page.evaluate(() => fake.keys.length === 0)
+    && s === 'Força45+,Inteligência12+,Destreza30+,Constituição28+,Magia10/20+,Magia Negra0/60+,Magia Especial19/20+,Magia Branca5/60+', s);
+  s = await texts('.wyd-hero-facts');
+  check(`${deviceName}: classe, nível e atributos de combate do jogo`, s.startsWith('Foema, nível 120Dano 120Dano da skill 340Defesa 88'), s);
+  await plus('Força').tap();
+  await plus('Destreza').tap();
+  await plus('Magia Especial').tap();
+  s = `${await log()}|${await texts('.wyd-hero-stat i')}|${await texts('.wyd-hero-free')}`;
+  check(`${deviceName}: + só marca; maestria para no limite`, s === '| +1, +1, +1|Atributos: 3 pontos,Maestrias: 2 pontos'
+    && await plus('Magia Especial').isDisabled() && await note() === 'Não dá para desfazer depois de confirmar.', s);
+  await fits('pontos');
+  await press('Desfazer');
+  check(`${deviceName}: desfazer tira a última marca`, await texts('.wyd-hero-stat i') === ' +1, +1' && await texts('.wyd-hero-free') === 'Atributos: 3 pontos,Maestrias: 3 pontos');
+  await press('Confirmar 2');
+  s = await log();
+  await sleep(300);
+  check(`${deviceName}: envia um ponto e espera a resposta`, s === 'spend:0' && await log() === '' && await texts('.wyd-hero-foot button') === 'Desfazer,Parar (0 de 2)', s);
+  await page.evaluate(() => { hero.points[0]--; hero.points[3]++; });
+  await sleep(250);
+  s = await log();
+  await page.evaluate(() => { hero.points[0]--; hero.points[5]++; });
+  await sleep(250);
+  check(`${deviceName}: segue na ordem e termina`, s === 'spend:2' && await note() === 'Pontos aplicados.' && (await texts('.wyd-hero-stat')).startsWith('Força46+,Inteligência12+,Destreza31+'), `${s} ${await note()}`);
+  await plus('Força').tap();
+  await plus('Força').tap();
+  await press('Confirmar 2');
+  await sleep(1900);
+  check(`${deviceName}: sem resposta, para sem repetir`, await log() === 'spend:0' && (await note()).startsWith('O servidor não aceitou') && await texts('.wyd-hero-stat i') === '', await note());
+  await page.evaluate(() => { hero.points[0] = 301; });
+  await sleep(250);
+  s = await texts('.wyd-hero-free');
+  await plus('Constituição').tap();
+  await plus('Constituição').tap();
+  check(`${deviceName}: 300 pontos ou mais gastam 100 por toque, avisado antes`, s.startsWith('Atributos: 301 pontos, 100 por toque') && await texts('.wyd-hero-stat i') === ' +101', `${s} ${await texts('.wyd-hero-stat i')}`);
+  await press('Confirmar 101');
+  await page.evaluate(() => { hero.points[0] -= 1; });
+  await sleep(250);
+  check(`${deviceName}: gasto diferente do previsto interrompe`, await log() === 'spend:3' && (await note()).startsWith('O servidor gastou 1 pontos em vez de 100'), await note());
+  await page.evaluate(() => { hero.points[0] = 40; });
+  await sleep(250);
+  const box = await plus('Força').boundingBox();
+  await page.mouse.move(box.x + 20, box.y + 20);
+  await page.mouse.down();
+  await sleep(1000);
+  await page.mouse.up();
+  await sleep(200);
+  const held = Number((await texts('.wyd-hero-stat i')).trim());
+  await sleep(300);
+  check(`${deviceName}: segurar repete e soltar para`, held >= 3 && held <= 8 && Number((await texts('.wyd-hero-stat i')).trim()) === held && await log() === '', held);
+
+  // Skills.
+  await press('Skills');
+  s = await texts('.wyd-hero-list h4');
+  check(`${deviceName}: skills aprendidas em grupos e barra de 10`, s === 'Magia Branca,Magia Negra,Segunda classe' && await page.locator('.wyd-hero-list .wyd-hero-cell:visible').count() === 4
+    && await page.locator('.wyd-hero-bar .wyd-hero-cell:visible').count() === 10, s);
+  await page.tap('.wyd-hero-cell[aria-label="Skill 1"]:visible');
+  check(`${deviceName}: descrição do jogo e o que fazer`, await texts('.wyd-hero h3') === 'Flecha Mágica' && await texts('.wyd-hero-lines p') === 'Alcance 5,Mana 10' && await note() === 'Toque no botão onde ela vai ficar.', await note());
+  await fits('skills');
+  await page.tap('.wyd-hero-cell[aria-label^="Botão 5,"]');
+  check(`${deviceName}: skill vai para o botão tocado`, await log() === 'assign:0:5000:4' && await note() === 'Flecha Mágica no botão 5.', await note());
+  await page.tap('.wyd-hero-cell[aria-label="Skill 3"]:visible');
+  s = await note();
+  await page.tap('.wyd-hero-cell[aria-label^="Botão 5,"]');
+  check(`${deviceName}: passiva não vai para botão`, s.startsWith('Skill passiva') && await log() === '' && await texts('.wyd-hero h3') === 'Flecha Mágica', s);
+  await press('Tirar do botão');
+  check(`${deviceName}: tirar do botão`, await log() === 'unassign:4' && await note() === 'Botão liberado.');
+  await press('Página 1 de 2');
+  await page.tap('.wyd-hero-cell[aria-label="Skill 10"]:visible');
+  await page.tap('.wyd-hero-cell[aria-label^="Botão 0,"]');
+  check(`${deviceName}: segunda página da barra`, await log() === 'assign:9:5009:19');
+  await press('Janela original');
+  check(`${deviceName}: janela original de skills`, !await shown() && await page.evaluate(() => JSON.stringify(fake.keys)).then(k => k.includes('83')));
+
+  // Classe com as 24 skills aprendidas.
+  await page.evaluate(() => { for (let i = 0; i < 24; i++) bag.items["4:" + i] ??= [5000 + i, 0, 0, 0, "Skill", []]; });
+  await hudBtn('Skills (S)');
+  await sleep(200);
+  s = await page.evaluate(() => {
+    const g = document.querySelector('.wyd-hero-list').getBoundingClientRect();
+    return [24, 25].map(n => [...document.querySelectorAll('.wyd-hero-list .wyd-hero-cell')].filter(b => b.offsetWidth).slice(0, n).filter(b => b.getBoundingClientRect().bottom > g.bottom + 1).length).join();
+  });
+  check(`${deviceName}: as 24 skills da classe inteiras; o resto tem botão`, s.startsWith('0,') && (s === '0,0' || await page.locator('.wyd-hero .wyd-more').isVisible()), s);
+  await shot('skills-24');
+  await page.tap('.wyd-hero-close');
+
+  // Mestre de skills.
+  await page.evaluate(() => { hero.master = true; world.panels = 1 << 6; });
+  await sleep(250);
+  check(`${deviceName}: o mestre abre a aba Aprender sozinha`, await shown() && await page.locator('.wyd-hero-list .wyd-hero-cell:visible').count() === 3
+    && await note() === 'Pontos de skill: 10' && await page.locator('.wyd-hero-known:visible').count() === 1, await note());
+  await page.tap('.wyd-hero-cell[aria-label="Skill 1, já aprendida"]');
+  s = await texts('.wyd-hero-foot button');
+  await page.tap('.wyd-hero-cell[aria-label="Skill 2"]:visible');
+  check(`${deviceName}: custo à vista; já aprendida não oferece`, s === '' && await texts('.wyd-hero-cost') === 'Pontos : 4', s);
+  await page.locator('.wyd-hero-foot .wyd-hero-main:visible').tap();
+  s = `${await note()}|${await log()}`;
+  check(`${deviceName}: aprender pergunta antes`, s === 'Aprender Cura? Não dá para desfazer.|', s);
+  await fits('aprender');
+  await press('Cancelar');
+  await page.locator('.wyd-hero-foot .wyd-hero-main:visible').tap();
+  await press('Confirmar');
+  check(`${deviceName}: confirmar pede uma vez`, await log() === 'learn:1:5001' && await page.locator('.wyd-hero-foot .wyd-hero-main:visible').isDisabled());
+  await page.evaluate(() => { vit.score[6] |= 2; hero.points[2] = 6; });
+  await sleep(250);
+  check(`${deviceName}: aprendida aparece marcada`, (await note()).startsWith('Skill aprendida.') && await page.locator('.wyd-hero-known:visible').count() === 2, await note());
+  await page.tap('.wyd-hero-cell[aria-label="Skill 8"]:visible');
+  await page.locator('.wyd-hero-foot .wyd-hero-main:visible').tap();
+  check(`${deviceName}: 8ª skill avisa do gold e da exclusividade`, (await note()).includes('50.000.000'), await note());
+  await press('✕');
+  await sleep(250);
+  check(`${deviceName}: fechar fecha também o mestre`, await log() === 'leave' && !await shown());
+  await page.evaluate(() => { world.panels = 0; });
+  await hudBtn('Skills (S)');
+  await page.evaluate(() => { bag.box = 883; });
+  await sleep(250);
+  check(`${deviceName}: caixa do jogo esconde a tela`, !await shown() && errors.length === 0, errors.join(' | '));
   await context.close();
 }
 

@@ -1,0 +1,150 @@
+Character and skills for the phone page (ADR 033): the bag exports also read
+the learned skills and the skill master's list. Spending points, filling and
+clearing the skill bar and learning run the original handlers ("+" buttons,
+SetShortSkill, the "." key, BuyItem and message box 4). No new packet and no
+rule of its own: the server decides.
+
+diff --git a/webclient/client-wasm/compat/src/wyd_client_entry.cpp b/webclient/client-wasm/compat/src/wyd_client_entry.cpp
+index 9e3e718..1bf1e76 100644
+--- a/webclient/client-wasm/compat/src/wyd_client_entry.cpp
++++ b/webclient/client-wasm/compat/src/wyd_client_entry.cpp
+@@ -1889,6 +1889,8 @@ bool WydBagPageOpen(int page) {
+ 
+ // place 0: worn, slot 1-15. place 1: carried, slot = page * 15 + x + 5 * y.
+ // place 2: on sale, slot = x + 5 * y (the list has 27). place 3: stored, slot = page * 40 + x + 5 * y.
++// place 4: learned skills, slot 0-23 class, 24-35 second class, 36-43 shared.
++// place 5: skill master's list, slot 0-26 laid out as in OnPacketShopList.
+ // Items bigger than a cell answer only at their first cell.
+ SGridControlItem* WydBagItem(TMFieldScene* f, int place, int slot) {
+   if (!f || !g_pObjectManager) return nullptr;
+@@ -1902,6 +1904,12 @@ SGridControlItem* WydBagItem(TMFieldScene* f, int place, int slot) {
+     const int cell = place == 1 ? slot % 15 : slot % 40, x = cell % 5, y = cell / 5;
+     it = grid ? grid->GetItem(x, y) : nullptr;
+     if (it && (it->m_nCellIndexX != x || it->m_nCellIndexY != y)) it = nullptr;
++  } else if (place == 4 && slot >= 0 && slot < 44) {
++    const int shared = slot - 36;
++    SGridControl* grid = slot < 24 ? f->m_pSkillSecGrid[slot] : slot < 36 ? f->m_pSkillSecGrid2[slot - 24] : f->m_pGridSkillBelt;
++    it = grid ? grid->GetItem(shared < 0 ? 0 : shared % 4, shared < 0 ? 0 : shared / 4) : nullptr;
++  } else if (place == 5 && slot >= 0 && slot < 27 && f->m_pGridSkillMaster) {
++    it = f->m_pGridSkillMaster->GetItem(slot % 9 % 4, slot / 9 + (slot - slot / 9) / 4);
+   }
+   return it && it->m_pItem && it->m_pItem->sIndex > 0 ? it : nullptr;
+ }
+@@ -1937,7 +1945,7 @@ SGridControlItem* WydBagTarget(int place, int slot, int index, unsigned int wind
+       wyd_scene_msgbox_message() || (wyd_field_open_panels() & ~windows))
+     return nullptr;
+   SGridControlItem* it = WydBagItem(f, place, slot);
+-  return it && it->m_pItem->sIndex == index && it->m_GCObj.dwColor != 0xFFFF0000 ? it : nullptr;
++  return it && it->m_pItem->sIndex == index && (place >= 4 || it->m_GCObj.dwColor != 0xFFFF0000) ? it : nullptr;
+ }
+ 
+ // The page button of the original window: several handlers read m_pGridInv.
+@@ -2195,3 +2203,108 @@ extern "C" WYD_EXPORT int wyd_bag_gold(int out, int amount) {
+   input->SetText(const_cast<char*>(""));
+   return 0;
+ }
++
++// ---- Character and skills for the phone page (ADR 033) ----
++// The "+" buttons of the character window, SetShortSkill, the "." key of the
++// skill bar, and BuyItem with message box 4 at the skill master.
++namespace {
++constexpr unsigned int kHeroWindows = 1u << 6 | 1u << 9;  // skill and party windows
++}
++
++// 0-2 free points (attributes, masteries, skills), 3-6 Str Int Dex Con.
++extern "C" WYD_EXPORT int wyd_hero_points(int which) {
++  if (!WydField() || !g_pObjectManager) return 0;
++  const STRUCT_MOB& m = g_pObjectManager->m_stMobData;
++  switch (which) {
++    case 0: return m.ScoreBonus;
++    case 1: return m.SpecialBonus;
++    case 2: return m.SkillBonus;
++    case 3: return m.CurrentScore.Str;
++    case 4: return m.CurrentScore.Int;
++    case 5: return m.CurrentScore.Dex;
++    case 6: return m.CurrentScore.Con;
++  }
++  return 0;
++}
++
++// Texts of the original windows: 0-1 class, 2-5 mastery names, 6-9 masteries
++// ("value/limit"), 10 damage, 11 skill damage, 12 defense, 13 attack speed,
++// 14 critical, 15 speed, 16-18 names of the skill groups.
++extern "C" WYD_EXPORT const char* wyd_hero_text(int which) {
++  TMFieldScene* f = WydField();
++  if (!f) return "";
++  SText* texts[] = {f->m_pCIClass, f->m_pCIClass2, f->m_pCISp1Caption, f->m_pCISp2Caption, f->m_pCISp3Caption,
++      f->m_pCISp4Caption, f->m_pCISpecial1, f->m_pCISpecial2, f->m_pCISpecial3, f->m_pCISpecial4, f->m_pDamage,
++      f->m_pSkillDam, f->m_pDefence, f->m_pAttackSpeed, f->m_pCritical, f->m_pSpeed, f->m_pSkillSec1,
++      f->m_pSkillSec2, f->m_pSkillSec3};
++  if (which < 0 || which >= static_cast<int>(sizeof(texts) / sizeof(texts[0]))) return "";
++  return texts[which] && texts[which]->GetText() ? texts[which]->GetText() : "";
++}
++
++// One press of a "+" button: 0-3 Str Int Dex Con, 4-7 masteries. 1 = pressed.
++extern "C" WYD_EXPORT int wyd_hero_spend(int kind) {
++  static const unsigned int buttons[8] = {65716, 65719, 65722, 65725, 65754, 65757, 65760, 65763};
++  TMFieldScene* f = WydField();
++  if (kind < 0 || kind > 7 || !f || !f->m_pMyHuman || f->m_pMyHuman->m_cDie == 1 ||
++      g_pObjectManager->m_stMobData.CurrentScore.Hp <= 0 || wyd_scene_msgbox_message() ||
++      (wyd_field_open_panels() & ~kHeroWindows) || wyd_hero_points(kind < 4 ? 0 : 1) <= 0)
++    return 0;
++  f->OnControlEvent(buttons[kind], 0);
++  return 1;
++}
++
++extern "C" WYD_EXPORT int wyd_hero_passive(int item) {
++  return ((item >= 5000 && item < 5104) || (item >= 5400 && item < 5448)) && IsPassiveSkill(item) ? 1 : 0;
++}
++
++// Learned skill (place 4) into bar slot 0-19. -2: passive skills do not go there.
++extern "C" WYD_EXPORT int wyd_hero_assign(int slot, int index, int bar) {
++  SGridControlItem* it = WydBagTarget(4, slot, index, kHeroWindows);
++  if (!it || bar < 0 || bar >= 20) return 0;
++  if (IsPassiveSkill(index)) return -2;
++  WydField()->SetShortSkill(bar, it);
++  return 1;
++}
++
++// The "." key takes the marked skill out of the bar page on screen: mark this
++// one, show its page and put both back. UpdateSkillBelt redraws the marks.
++extern "C" WYD_EXPORT int wyd_hero_unassign(int bar) {
++  TMFieldScene* f = WydField();
++  if (!f || !f->m_pMyHuman || bar < 0 || bar >= 20 || !g_pCursor || g_pCursor->m_pAttachedItem ||
++      !f->m_pGridSkillBelt2 || !f->m_pGridSkillBelt3 || !f->m_pControlContainer || wyd_field_belt_item(bar) == 0)
++    return 0;
++  SGridControl* grid = bar < 10 ? f->m_pGridSkillBelt2 : f->m_pGridSkillBelt3;
++  if (!grid->GetItem(bar % 10, 0)) return 0;
++  for (int i = 0; i < 10; ++i)
++    if (SGridControlItem* it = grid->GetItem(i, 0)) it->m_GCObj.nTextureSetIndex = i == bar % 10 ? 200 : 199;
++  auto* focus = f->m_pControlContainer->m_pFocusControl;
++  const int second = f->m_pGridSkillBelt3->IsVisible();
++  f->m_pControlContainer->m_pFocusControl = nullptr;
++  f->m_pGridSkillBelt3->SetVisible(bar >= 10);
++  grid->OnKeyDownEvent('.');
++  f->m_pGridSkillBelt3->SetVisible(second);
++  f->m_pControlContainer->m_pFocusControl = focus;
++  return wyd_field_belt_item(bar) == 0 ? 1 : 0;
++}
++
++// Skill master's list (place 5). The page asks the player first.
++extern "C" WYD_EXPORT int wyd_hero_learn(int slot, int index) {
++  TMFieldScene* f = WydField();
++  if (!wyd_field_skillmaster_visible() || !f || !f->m_pMessageBox) return 0;
++  SGridControlItem* it = WydBagTarget(5, slot, index, kHeroWindows);
++  if (!it) return 0;
++  it->m_pGridControl->BuyItem(it->m_nCellIndexX, it->m_nCellIndexY);
++  if (wyd_scene_msgbox_message() != 4) return 0;
++  f->m_pMessageBox->SetVisible(0);
++  f->OnControlEvent(f->m_pMessageBox->GetControlID(), 0);
++  return 1;
++}
++
++// Closes the skill master's windows as the skill window's own button does.
++extern "C" WYD_EXPORT int wyd_hero_leave() {
++  TMFieldScene* f = WydField();
++  if (!f || !wyd_field_skillmaster_visible()) return 0;
++  if (f->m_pSkillPanel && f->m_pSkillPanel->IsVisible()) f->OnControlEvent(B_SKILL_CLOSE, 0);
++  else f->m_pSkillMPanel->SetVisible(0);
++  return wyd_field_skillmaster_visible() ? 0 : 1;
++}

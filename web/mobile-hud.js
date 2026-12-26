@@ -25,7 +25,10 @@ window.WydMobileHud = (() => {
     { ...letter("p", "Grupo", "Grupo (P)"), icon: "M9 5a3 3 0 1 1 0 6 3 3 0 0 1 0-6zM2 19c0-4 3-6 7-6s7 2 7 6M16 6a3 3 0 0 1 0 5M18 14c2 1 4 2 4 5" },
     { ...letter("x", "Missão", "Missões (X)"), icon: "M7 3h12v15a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3h11M7 3v15M10 8h6M10 12h6" }
   ];
-  const INVENTORY = WINDOWS[0]; // abre a tela própria (web/bag.js)
+  // Abrem as telas próprias (web/bag.js e web/hero.js).
+  const [INVENTORY, SKILL_WINDOW, CHARACTER] = WINDOWS;
+  const OWN = new Map([[INVENTORY, () => window.WydBag.press()], [SKILL_WINDOW, () => window.WydHero.press(window.WydHero.SKILLS)],
+    [CHARACTER, () => window.WydHero.press(window.WydHero.STATS)]]);
   const QUICK = [letter("q", "Q", "Atalho Q"), letter("w", "W", "Atalho W"), letter("e", "E", "Atalho E")];
   const SKILLS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"].map(digit);
   const PAGE = letter("z", "Pág", "Página da barra (Z)");
@@ -287,7 +290,7 @@ window.WydMobileHud = (() => {
 
   // Sem alvo ou slot vazio: o botão avisa.
   function onMiss(kind) {
-    const b = kind === "attack" ? ui?.attack : kind === "keyboard" ? ui?.kb : ui?.lastSkill;
+    const b = kind === "attack" ? ui?.attack : kind === "keyboard" ? ui?.kb : kind === "target" ? ui?.next : ui?.lastSkill;
     if (!b) return;
     b.classList.add("wyd-hud-miss");
     setTimeout(() => b.classList.remove("wyd-hud-miss"), 250);
@@ -334,6 +337,48 @@ window.WydMobileHud = (() => {
     const r = Math.min(1, Math.max(0, ratio || 0));
     put(`${id}-fill`, r.toFixed(3), v => { fill.style.transform = `scaleX(${v})`; });
     put(`${id}-text`, label, v => { value.textContent = v; });
+  }
+
+  // ---- alvo (ADR 034) ----
+  const PARTY_PANEL = 1 << 9;
+
+  function buildTarget() {
+    const box = document.createElement("div"), fill = document.createElement("i"), name = document.createElement("span"), life = document.createElement("b");
+    box.className = "wyd-target";
+    box.setAttribute("aria-label", "Alvo");
+    box.hidden = true;
+    box.append(fill, name, life);
+    const mark = document.createElement("div");
+    mark.className = "wyd-target-mark";
+    mark.hidden = true;
+    return { box, fill, name, life, mark, id: 0, rect: null };
+  }
+
+  function target() {
+    const t = ui.target;
+    const covered = ((call("_wyd_field_open_panels") ?? 0) & ~PARTY_PANEL) !== 0;
+    t.id = covered ? 0 : window.WydPad.target();
+    put("target", t.id !== 0, on => { t.box.hidden = !on; if (!on) t.mark.hidden = true; });
+    if (!t.id) return;
+    t.rect = canvas.getBoundingClientRect();
+    const life = call("_wyd_field_human_life", t.id) ?? -1;
+    put("target-name", (text("_wyd_field_human_name", t.id) || "Monstro").replaceAll("_", " "), s => { t.name.textContent = s; });
+    put("target-fill", (Math.max(0, life) / 100).toFixed(3), v => { t.fill.style.transform = `scaleX(${v})`; });
+    // Para cima: 0% só quando morre.
+    put("target-life", life < 0 ? "" : `${Math.ceil(life)}%`, s => { t.life.textContent = s; });
+  }
+
+  // Marca no mundo, a cada quadro: o monstro e a câmera se movem.
+  function marker() {
+    const t = ui?.target;
+    if (!t?.id || !t.rect || inFieldNow !== true) {
+      if (t && !t.mark.hidden) t.mark.hidden = true;
+      return;
+    }
+    const x = call("_wyd_field_human_screen", t.id, 0) ?? -1, y = call("_wyd_field_human_screen", t.id, 1) ?? -1;
+    const on = x >= 0 && y >= 0 && x <= canvas.width && y <= canvas.height;
+    if (t.mark.hidden === on) t.mark.hidden = !on;
+    if (on) t.mark.style.transform = `translate(${(t.rect.left + x * t.rect.width / canvas.width).toFixed(1)}px, ${(t.rect.top + y * t.rect.height / canvas.height).toFixed(1)}px)`;
   }
 
   // ---- ícones, recarga e quantidade (ADR 030) ----
@@ -400,6 +445,7 @@ window.WydMobileHud = (() => {
     call("_wyd_field_set_vitals_hidden", 1);
     placeChat();
     slots();
+    target();
     setBar("hp", hp / maxHp, `${hp}/${maxHp}`);
     setBar("mp", maxMp > 0 ? mp / maxMp : 0, `${mp}/${maxMp}`);
     put("low", hp / maxHp <= LOW_HP, on => v.bars.hp.bar.classList.toggle("wyd-bar-low", on));
@@ -434,7 +480,7 @@ window.WydMobileHud = (() => {
     top.append(collapse);
     const windows = document.createElement("div");
     windows.className = "wyd-hud-windows";
-    for (const k of WINDOWS) windows.append(k === INVENTORY ? button(k, null, () => window.WydBag.press()) : button(k));
+    for (const k of WINDOWS) windows.append(OWN.has(k) ? button(k, null, OWN.get(k)) : button(k));
     top.append(windows);
 
     // Ataque no canto; poções no arco de dentro, cinco skills no de fora.
@@ -467,7 +513,9 @@ window.WydMobileHud = (() => {
     const auto = button({ label: "Auto", title: "Ataque automático" }, null, () => window.WydAuto.press());
     auto.id = "wyd-auto-btn";
     auto.classList.add("wyd-hud-auto");
-    right.append(swap, page, auto);
+    const next = button({ label: "Alvo", title: "Trocar de alvo" }, () => window.WydPad.nextLock());
+    next.classList.add("wyd-hud-next");
+    right.append(swap, page, auto, next);
 
     const stick = buildStick();
 
@@ -479,9 +527,10 @@ window.WydMobileHud = (() => {
 
     const vitalsUi = buildVitals();
     vitalsUi.bars.mount.bar.hidden = true;
-    root.append(vitalsUi.box, top, right, stick, system);
+    const targetUi = buildTarget();
+    root.append(targetUi.mark, vitalsUi.box, targetUi.box, top, right, stick, system);
     document.body.append(root);
-    ui = { root, attack, stick, kb, lastSkill: null, skillSlots, quickSlots, vitals: vitalsUi };
+    ui = { root, attack, next, target: targetUi, stick, kb, lastSkill: null, skillSlots, quickSlots, vitals: vitalsUi };
   }
 
   function attach(options) {
@@ -517,5 +566,5 @@ window.WydMobileHud = (() => {
     else if (state.textActive === 0 && (fieldSeen || performance.now() - openedAt > FIELD_WAIT_MS)) closeKeyboard();
   }
 
-  return { attach, update, vitals, sendKey, onMiss, onCanvasTap, openKeyboard, closeKeyboard, evidence, keys: { WINDOWS, INVENTORY, QUICK, SKILLS, PAGE, ESC, ENTER } };
+  return { attach, update, vitals, marker, sendKey, onMiss, onCanvasTap, openKeyboard, closeKeyboard, evidence, keys: { WINDOWS, INVENTORY, SKILL_WINDOW, CHARACTER, QUICK, SKILLS, PAGE, ESC, ENTER } };
 })();

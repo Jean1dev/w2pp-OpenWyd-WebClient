@@ -185,7 +185,7 @@ function probe() {
     },
     textInputActive: call("_wyd_text_input_active"),
     login: WydDevice.mobile ? { ...WydLogin.evidence, pin: { ...WydPin.evidence }, select: { ...WydSelect.evidence } } : null,
-    touch: WydDevice.mobile ? { ...WydTouch.evidence, ...WydMobileHud.evidence, pad: { ...WydPad.evidence, ...WydPad.state() }, auto: { ...WydAuto.evidence }, bag: { ...WydBag.evidence }, icons: { ...WydIcons.evidence } } : null,
+    touch: WydDevice.mobile ? { ...WydTouch.evidence, ...WydMobileHud.evidence, pad: { ...WydPad.evidence, ...WydPad.state() }, auto: { ...WydAuto.evidence }, bag: { ...WydBag.evidence }, hero: { ...WydHero.evidence }, icons: { ...WydIcons.evidence } } : null,
     webgl2: call("_wyd_d3d9_is_webgl2"),
     glErrorTotal: call("_wyd_d3d9_gl_error_total"),
     settings: WydSettings.snapshot()
@@ -292,7 +292,7 @@ function wireTouch() {
     busy: () => WydPad.busy(),
     point: logicalPoint,
     send: (msg, flags, x, y, wheel) => call("_wyd_mouse_event", msg >>> 0, flags >>> 0, x | 0, y | 0, wheel | 0),
-    onTap: () => WydMobileHud.onCanvasTap()
+    onTap: () => { WydPad.tapped(); WydMobileHud.onCanvasTap(); }
   });
 }
 
@@ -401,6 +401,8 @@ async function start() {
         WydAuto.attach({ call, sendKey: WydMobileHud.sendKey, onOpen: () => WydMobileHud.closeKeyboard() });
         WydBag.attach({ call, openOriginal: () => WydMobileHud.sendKey(WydMobileHud.keys.INVENTORY),
           onOpen: () => WydMobileHud.closeKeyboard() });
+        WydHero.attach({ call, onOpen: () => WydMobileHud.closeKeyboard(),
+          openOriginal: tab => WydMobileHud.sendKey(WydMobileHud.keys[tab === WydHero.SKILLS ? "SKILL_WINDOW" : "CHARACTER"]) });
       }
       canvas.focus();
       // Com um único servidor, a lista é pulada e o painel de login abre direto
@@ -416,6 +418,7 @@ async function start() {
           if (WydDevice.mobile) {
             WydPad.frame();
             if (clientEvidence.frames % 5 === 0) WydMobileHud.vitals();
+            WydMobileHud.marker();
           }
           if (clientEvidence.frames++ === 0) Loader.done();
           if (clientEvidence.frames % 15 === 1) {
@@ -455,6 +458,7 @@ async function start() {
               WydSelect.update();
               WydAuto.update();
               WydBag.update();
+              WydHero.update();
             }
           }
           requestAnimationFrame(frame);

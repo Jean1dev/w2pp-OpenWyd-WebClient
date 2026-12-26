@@ -1,0 +1,67 @@
+/* Personagem e skills do celular (web/hero.js, ADR 033). Cobre o jogo inteiro:
+   um toque fora da janela não vira clique no mundo. */
+.wyd-hero {
+  position: fixed; inset: 0; z-index: 25; box-sizing: border-box; display: flex; align-items: center; justify-content: center;
+  padding: calc(env(safe-area-inset-top) + 4px) calc(env(safe-area-inset-right) + 6px)
+    calc(env(safe-area-inset-bottom) + 4px) calc(env(safe-area-inset-left) + 6px);
+  background: rgba(8, 7, 5, .92); color: #efe6d2; font: 14px/1.3 system-ui, sans-serif; text-align: left;
+  touch-action: manipulation; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+}
+.wyd-hero[hidden], .wyd-hero [hidden] { display: none; }
+.wyd-hero-box {
+  box-sizing: border-box; width: min(100%, 780px); height: min(100%, 360px); display: flex; flex-direction: column; gap: 6px; padding: 8px 10px;
+  background: rgba(21, 23, 27, .96); border: 1px solid var(--gold-deep); border-radius: 12px;
+}
+.wyd-hero button {
+  min-height: 44px; min-width: 44px; padding: 0 12px; font: 600 14px system-ui, sans-serif; color: #f1e6c8;
+  background: #24201a; border: 1px solid rgba(226, 191, 104, .4); border-radius: 8px; touch-action: manipulation;
+}
+.wyd-hero button:disabled { opacity: .4; }
+.wyd-hero button:focus-visible { outline: 2px solid #fff3cf; outline-offset: 1px; }
+.wyd-hero button[aria-pressed="true"] { background: #b38c3c; color: #1c160a; border-color: #f3dca0; }
+.wyd-hero .wyd-hero-main { color: #1c160a; background: linear-gradient(#ecd08a, #b38c3c); border-color: #f3dca0; font-variant-numeric: tabular-nums; }
+.wyd-hero p, .wyd-hero h3, .wyd-hero h4 { margin: 0; }
+.wyd-hero h3 { font: 600 16px/1.2 Georgia, "Times New Roman", serif; color: var(--gold); overflow-wrap: anywhere; }
+
+.wyd-hero-top, .wyd-hero-foot { flex: none; display: flex; align-items: center; gap: 6px; }
+.wyd-hero .wyd-hero-link { margin-left: auto; padding: 0 4px; font-size: 13px; color: #e2cf9c; background: none; border: 0; text-decoration: underline; text-underline-offset: 3px; }
+.wyd-hero .wyd-hero-close { padding: 0; font-size: 18px; background: none; border: 0; }
+.wyd-hero-foot { min-height: 44px; }
+.wyd-hero-foot button { flex: none; }
+.wyd-hero-note { flex: 1; min-width: 0; font-size: 13px; color: #cfe3b4; }
+.wyd-hero-note.wyd-hero-error { color: #f2a48e; }
+
+.wyd-hero-stats { flex: 1; min-height: 0; display: grid; grid-template-columns: 1.15fr 1.25fr 1fr; gap: 14px; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; }
+.wyd-hero-stats > div { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.wyd-hero-free { font-size: 13px; color: var(--gold); }
+.wyd-hero-stat { display: flex; align-items: center; gap: 6px; }
+.wyd-hero-stat > span:first-child { flex: 1; min-width: 0; font-size: 13px; overflow-wrap: anywhere; }
+.wyd-hero-stat b, .wyd-hero-stat i, .wyd-hero-facts b { font-style: normal; font-variant-numeric: tabular-nums; }
+.wyd-hero-stat i { font-weight: 700; color: #a9dc7c; }
+.wyd-hero .wyd-hero-plus { flex: none; padding: 0; font-size: 20px; }
+.wyd-hero-facts p { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
+
+.wyd-hero-skills { flex: 1; min-height: 0; display: flex; gap: 12px; }
+.wyd-hero-list { flex: none; width: 380px; display: grid; grid-template-columns: repeat(8, minmax(40px, 1fr)); grid-auto-rows: max-content; align-content: start; gap: 4px; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; }
+@media (max-width: 739px) { .wyd-hero-list { width: 348px; } }
+/* Uma linha de 8 por grupo de skills da classe. */
+.wyd-hero h4 { grid-column: 1 / -1; font: 600 12px/1.3 system-ui, sans-serif; color: #c9bb97; }
+.wyd-hero-empty { grid-column: 1 / -1; }
+.wyd-hero .wyd-hero-cell { position: relative; min-width: 0; height: 44px; padding: 0; background: #100e0a; border-color: rgba(143, 111, 44, .55); overflow: hidden; }
+.wyd-hero-cell canvas { position: absolute; inset: 4px; margin: 0; width: calc(100% - 8px); height: calc(100% - 8px); object-fit: contain; background: none; }
+/* 1 px: sem ícone (web/icons.js). */
+.wyd-hero canvas[width="1"] { display: none; }
+.wyd-hero-tag { position: absolute; left: 4px; top: 3px; font: 700 12px/1 system-ui, sans-serif; color: #fff; text-shadow: 0 0 3px #000, 0 0 3px #000; }
+.wyd-hero .wyd-hero-on { border: 2px solid #f3dca0; background: #3a2e14; }
+.wyd-hero .wyd-hero-passive { border-style: dashed; }
+.wyd-hero-known canvas { opacity: .45; }
+.wyd-hero-right { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 6px; }
+.wyd-hero-detail { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; }
+.wyd-hero-head { display: flex; align-items: center; gap: 8px; min-height: 36px; }
+.wyd-hero-head canvas { flex: none; width: 34px; height: 34px; margin: 0; object-fit: contain; background: none; }
+.wyd-hero-cost { font-size: 13px; font-weight: 600; color: #ffe08a; }
+.wyd-hero-cost:empty { display: none; }
+.wyd-hero-lines p { font-size: 13px; }
+.wyd-hero-bar { flex: none; display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
+.wyd-hero-bar .wyd-hero-cell { height: 44px; }
+.wyd-hero-target .wyd-hero-cell { border-color: #f3dca0; }

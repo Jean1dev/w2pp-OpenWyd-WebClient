@@ -141,13 +141,14 @@ window.WydBag = (() => {
     const goldTab = button("Gold", "", () => { gold = null; pick(null); render(); });
     const detail = el("div", { className: "wyd-bag-detail" }, el("div", { className: "wyd-bag-head" }, art, el("div", {}, name, price)), lines);
     const grid = el("div", { className: "wyd-bag-grid" }, ...cells.map(c => c.b));
+    const more = window.WydMore(() => grid);
     const left = el("div", { className: "wyd-bag-left" }, el("div", { className: "wyd-bag-tabs" }, stock, mine, ...pages, worn), grid,
-      el("div", { className: "wyd-bag-foot" }, coin, goldTab, legacy));
+      el("div", { className: "wyd-bag-foot" }, coin, more.button, goldTab, legacy));
     const right = el("div", { className: "wyd-bag-right" }, close, detail, goldPad, note, quickRow, main, goldRow, ask);
     const root = el("section", { id: "wyd-bag", className: "wyd-bag", hidden: true }, el("div", { className: "wyd-bag-box" }, left, right));
     root.setAttribute("aria-label", "Inventário");
     document.body.append(root);
-    ui = { root, stock, mine, pages, worn, grid, buy, sell, store, fetch, price, goldRow, put, take, goldPad, goldTitle, goldValue, goldSend, goldTab,
+    ui = { root, more, stock, mine, pages, worn, grid, buy, sell, store, fetch, price, goldRow, put, take, goldPad, goldTitle, goldValue, goldSend, goldTab,
       cells, coin, art, name, lines, note, quick, quickRow, use, equip, unequip, drop, main, ask, question, confirm, detail, detailKey: null };
   }
 
@@ -255,7 +256,8 @@ window.WydBag = (() => {
       b.disabled = !(open & (1 << i));
       b.setAttribute("aria-label", `Página ${i + 1} ${place === STORED ? "do banco" : "da bolsa"}`);
     });
-    ui.root.classList.toggle("wyd-bag-long", CELLS[place] > 15);
+    ui.root.classList.toggle("wyd-bag-sale", place === SALE);
+    ui.root.classList.toggle("wyd-bag-stored", place === STORED);
     const count = CELLS[place];
     ui.cells.forEach((c, i) => {
       c.b.hidden = i >= count;
@@ -279,6 +281,7 @@ window.WydBag = (() => {
     });
     ui.coin.textContent = `Gold: ${number(carriedGold())}`;
     ui.goldTab.hidden = mode !== BANK;
+    ui.more.update();
   }
 
   function renderDetail() {

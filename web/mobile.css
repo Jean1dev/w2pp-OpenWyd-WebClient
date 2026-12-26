@@ -105,6 +105,22 @@
 @keyframes wyd-low { 50% { border-color: #ff6a55; box-shadow: 0 0 6px 1px rgba(255, 80, 60, .8); } }
 @media (prefers-reduced-motion: reduce) { .wyd-bar-low { animation: none; border-color: #ff6a55; } }
 
+/* Alvo: nome e vida sob os botões do topo, e a marca no monstro. Não recebem toque. */
+.wyd-target {
+  position: absolute; top: calc(env(safe-area-inset-top) + 46px); left: 50%; transform: translateX(-50%); width: 200px; height: 22px;
+  box-sizing: border-box; padding: 0 8px; overflow: hidden; display: flex; align-items: center; justify-content: space-between; gap: 8px; pointer-events: none;
+  font: 600 12px/1 system-ui, sans-serif; color: #f6eed8; text-shadow: 0 1px 2px #000, 0 0 2px #000;
+  background: rgba(12, 10, 8, .75); border: 1px solid rgba(226, 191, 104, .6); border-radius: 5px;
+}
+.wyd-hud [hidden]:is(.wyd-target, .wyd-target-mark), .wyd-hud:not(.wyd-hud-field) :is(.wyd-target, .wyd-target-mark) { display: none; }
+.wyd-target i { position: absolute; inset: 0; transform-origin: 0 50%; background: linear-gradient(#c2402f, #7a1b13); }
+.wyd-target span { position: relative; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wyd-target b { position: relative; font-variant-numeric: tabular-nums; }
+.wyd-target-mark {
+  position: absolute; left: -24px; top: -16px; width: 48px; height: 48px; box-sizing: border-box; pointer-events: none;
+  border: 2px solid #f3dca0; border-radius: 50%; box-shadow: 0 0 4px #000, inset 0 0 4px #000; opacity: .75;
+}
+
 /* Ações: tudo medido a partir do canto. O ataque tem centro em (54, 54); as
    poções ficam num arco de raio 71 e as skills num de raio 128. */
 .wyd-hud-right {
@@ -124,13 +140,15 @@
 .wyd-arc-s3 { right: 80px; bottom: 149px; }
 .wyd-arc-s4 { right: 31px; bottom: 159px; }
 .wyd-hud-right:not(.wyd-hud-set2) > [data-set="2"], .wyd-hud-right.wyd-hud-set2 > [data-set="1"] { display: none; }
-.wyd-hud-right > .wyd-hud-swap, .wyd-hud-right > .wyd-hud-page, .wyd-hud-right > .wyd-hud-auto {
+.wyd-hud-right > :is(.wyd-hud-swap, .wyd-hud-page, .wyd-hud-auto, .wyd-hud-next) {
   right: 213px; width: 42px; height: 42px; min-width: 0; min-height: 0; border-radius: 10px; font-size: 12px;
 }
 /* Acima da barra original do jogo (~50 px). */
 .wyd-hud-right > .wyd-hud-swap { bottom: 106px; }
 .wyd-hud-right > .wyd-hud-page { bottom: 58px; }
 .wyd-hud-right > .wyd-hud-auto { bottom: 154px; }
+.wyd-hud-right > .wyd-hud-next { bottom: 202px; }
+@media (max-height: 330px) { .wyd-hud-right > .wyd-hud-next { right: 261px; bottom: 154px; } }
 .wyd-hud-right > .wyd-hud-auto[aria-pressed="true"] { background: rgba(52, 122, 60, .85); border-color: #a5e08f; }
 
 /* Ícone do jogo no botão, com recarga (sombra que gira) e quantidade. */
