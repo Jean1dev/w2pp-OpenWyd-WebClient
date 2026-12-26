@@ -1,0 +1,33 @@
+Target on the phone page (ADR 034, read-only): life of a monster as its own bar
+shows it, and the monster the original macro is attacking.
+
+diff --git a/webclient/client-wasm/compat/src/wyd_client_entry.cpp b/webclient/client-wasm/compat/src/wyd_client_entry.cpp
+index 1bf1e76..b4baf48 100644
+--- a/webclient/client-wasm/compat/src/wyd_client_entry.cpp
++++ b/webclient/client-wasm/compat/src/wyd_client_entry.cpp
+@@ -2308,3 +2308,25 @@ extern "C" WYD_EXPORT int wyd_hero_leave() {
+   else f->m_pSkillMPanel->SetVisible(0);
+   return wyd_field_skillmaster_visible() ? 0 : 1;
+ }
++
++// ---- Target on the phone page (ADR 034, read-only) ----
++// Life left, 0..100, as the monster's own bar shows it (UpdateScore: bosses
++// keep the real value in m_BigHp). -1 = no such entity or no score yet.
++extern "C" WYD_EXPORT double wyd_field_human_life(unsigned int id) {
++  TMHuman* h = WydFieldHuman(id);
++  if (!h) return -1.0;
++  const double max = h->m_MaxBigHp ? static_cast<double>(h->m_MaxBigHp) : static_cast<double>(h->m_stScore.MaxHp);
++  const double now = h->m_MaxBigHp ? static_cast<double>(h->m_BigHp) : static_cast<double>(h->m_stScore.Hp);
++  if (max <= 0.0) return -1.0;
++  return now <= 0.0 ? 0.0 : (now >= max ? 100.0 : now * 100.0 / max);
++}
++
++// Monster the original macro is on, or 0. The scene never clears the pointer
++// when the monster is deleted, so it is only compared with the live ones.
++extern "C" WYD_EXPORT unsigned int wyd_field_auto_target() {
++  TMFieldScene* f = WydField();
++  if (!f || !g_GameAuto || !f->m_pAutoTarget) return 0;
++  for (unsigned int id = wyd_field_human_next(999); id; id = wyd_field_human_next(id))
++    if (WydFieldHuman(id) == f->m_pAutoTarget) return id;
++  return 0;
++}

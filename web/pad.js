@@ -20,6 +20,7 @@ window.WydPad = (() => {
   const MK = { LBUTTON: 0x0001, RBUTTON: 0x0002 };
   const SETTLE = 2;           // ticks entre mover o cursor e confiar no hover
   const HOLD_MS = 60;         // tempo mínimo do clique, como em touch.js
+  const SEEN_MS = 4000;       // trocando de alvo: depois disso, recomeça do mais próximo
   const REPEAT_MS = 250;      // novo clique com o ataque segurado (o jogo limita a 1/s)
   const SEARCH_MS = 300;      // sem alvo: tempo até procurar de novo
   const STEER_FRAMES = 4;     // andando, recalcula o ponto a cada N quadros
@@ -50,7 +51,10 @@ window.WydPad = (() => {
   let act = null;             // { kind, button, id, excluded }
   let through = 0;            // quadros até o chat voltar a receber cliques
   let locked = 0;             // alvo atual: mantém enquanto for válido
-  const evidence = { walks: 0, attacks: 0, casts: 0, misses: 0, blockedReleases: 0 };
+  let seen = new Set();       // já oferecidos por nextLock()
+  let seenAt = 0;
+  let look = 0;               // quadros até ler quem o toque no mundo escolheu
+  const evidence = { walks: 0, attacks: 0, casts: 0, misses: 0, blockedReleases: 0, switches: 0 };
 
   function mouse(msg, flags) {
     call("_wyd_mouse_event", msg, flags, cursor.x | 0, cursor.y | 0, 0);
@@ -130,6 +134,40 @@ window.WydPad = (() => {
       if (d < bestD) { best = id; bestD = d; }
     }
     return best;
+  }
+
+  // Trocar de alvo: o mais próximo ainda não visto; no fim, recomeça. Só
+  // escolhe: quem ataca continua sendo o botão de ataque ou a skill.
+  function nextLock() {
+    if (blocked()) return;
+    if (performance.now() - seenAt > SEEN_MS) seen.clear();
+    seenAt = performance.now();
+    if (locked) seen.add(locked);
+    const keep = locked;
+    locked = 0;
+    let next = pickTarget(seen);
+    if (!next) {
+      seen = new Set(keep ? [keep] : []);
+      next = pickTarget(seen) || (keep && valid(keep) ? keep : 0);
+    }
+    locked = next;
+    if (!next) return onMiss("target");
+    if (next !== keep) evidence.switches++;
+    // Já mirando no anterior: segue para o novo.
+    if (mode === "aim" && act?.id && act.id !== next) {
+      act.id = next;
+      act.excluded.clear();
+      tries = 0;
+      aimAt(screenOf(next));
+    }
+  }
+
+  // Alvo para mostrar: o do pad ou, com o macro ligado, o do macro.
+  function target() {
+    const auto = call("_wyd_field_auto_target") >>> 0;
+    if (auto) locked = auto;
+    if (locked && (call("_wyd_field_human_attackable", locked) !== 1 || distance(locked) > RANGE)) locked = 0;
+    return locked;
   }
 
   function idle() {
@@ -217,6 +255,10 @@ window.WydPad = (() => {
   }
 
   function frame() {
+    if (look > 0 && --look === 0 && mode === "idle") {
+      const id = call("_wyd_field_hover_human_id") >>> 0;
+      if (id && call("_wyd_field_human_attackable", id) === 1) locked = id;
+    }
     if (mode === "idle" && stick === null && !wantsAct()) {
       // Só depois de o jogo ler o botão solto; senão o chat recebe esse clique.
       if (through > 0 && --through === 0) call("_wyd_field_set_chat_click_through", 0);
@@ -326,6 +368,9 @@ window.WydPad = (() => {
     },
     attackDown() { begin(); attackHeld = attackTap = true; },
     attackUp() { attackHeld = false; },
+    nextLock, target,
+    // Toque curto no mundo: o jogo ataca sozinho; aqui só vira o alvo mostrado.
+    tapped() { look = SETTLE; },
     cast(key) { begin(); skillKey = key; },
     // O cursor do jogo é um só: enquanto o pad age, o toque no canvas espera.
     busy: () => mode !== "idle" || stick !== null || wantsAct(),

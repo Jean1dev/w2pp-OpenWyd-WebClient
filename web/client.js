@@ -292,7 +292,7 @@ function wireTouch() {
     busy: () => WydPad.busy(),
     point: logicalPoint,
     send: (msg, flags, x, y, wheel) => call("_wyd_mouse_event", msg >>> 0, flags >>> 0, x | 0, y | 0, wheel | 0),
-    onTap: () => WydMobileHud.onCanvasTap()
+    onTap: () => { WydPad.tapped(); WydMobileHud.onCanvasTap(); }
   });
 }
 
@@ -418,6 +418,7 @@ async function start() {
           if (WydDevice.mobile) {
             WydPad.frame();
             if (clientEvidence.frames % 5 === 0) WydMobileHud.vitals();
+            WydMobileHud.marker();
           }
           if (clientEvidence.frames++ === 0) Loader.done();
           if (clientEvidence.frames % 15 === 1) {

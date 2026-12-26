@@ -133,6 +133,8 @@ const FAKE_RUNTIME = `
     _wyd_field_human_x: id => world.at(id)?.x ?? -1, _wyd_field_human_y: id => world.at(id)?.y ?? -1,
     _wyd_field_human_next: after => Math.min(...world.list.map(e => e.id).filter(i => i > after), Infinity) % Infinity || 0,
     _wyd_field_human_attackable: id => world.at(id)?.mob ? 1 : 0,
+    _wyd_field_human_life: id => world.at(id)?.life ?? 100,
+    _wyd_field_auto_target: () => world.auto[0] ? world.autoTarget ?? 0 : 0,
     _wyd_field_hover_human_id: () => world.hover,
     _wyd_field_hover_entity: () => world.hover ? 1 : 0,
     _wyd_field_pick_at: (x, y) => { world.cursor = [x, y]; return 1; },
@@ -604,6 +606,60 @@ for (const deviceName of phones('controls')) {
   await sleep(300);
   l = await log();
   check(`${deviceName}: ataca no meio da caminhada e volta a andar`, l.join() === 'walk,up,attack:1002,up,walk,up' && await released(), l.join());
+
+  // Alvo: nome, vida e marca; "Alvo" só escolhe, o ataque vai no escolhido.
+  const next = hudBtn('Trocar de alvo');
+  const bar = () => page.evaluate(() => {
+    const b = document.querySelector('.wyd-target'), m = document.querySelector('.wyd-target-mark'), c = Module.canvas.getBoundingClientRect();
+    const r = m.getBoundingClientRect();
+    return { on: !!b.offsetWidth, life: b.querySelector('b').textContent, fill: b.querySelector('i').style.transform, id: WydPad.state().target,
+      mark: m.offsetWidth ? Math.round((r.left + r.width / 2 - c.left) * Module.canvas.width / c.width) : -1 };
+  });
+  const tapNext = async () => { await next.tap(); await sleep(200); return bar(); };
+  await setWorld([npc(1001, W / 2 + 40, H / 2)]);
+  await sleep(200);
+  let b0 = await tapNext();
+  check(`${deviceName}: sem monstro não há alvo`, !b0.on && b0.mark === -1, JSON.stringify(b0));
+  await setWorld([{ ...mob(1002, W / 2 + 150, H / 2, 103), life: 71.2 }, mob(1003, W / 2 - 100, H / 2, 98), mob(1004, W / 2, H / 2 - 100, 107)]);
+  const order = [];
+  for (let i = 0; i < 4; i++) order.push(await tapNext());
+  check(`${deviceName}: Alvo percorre do mais próximo ao mais distante e recomeça, sem clicar`, order.map(o => o.id).join() === '1003,1002,1004,1003'
+    && (await mouse()).length === 0, order.map(o => o.id).join());
+  check(`${deviceName}: vida e marca acompanham o alvo`, order[1].life === '72%' && order[1].fill === 'scaleX(0.712)' && Math.abs(order[1].mark - (W / 2 + 150)) <= 2, JSON.stringify(order[1]));
+  await tapNext();
+  await hold(attack, 0, 0, 100);
+  l = await log();
+  check(`${deviceName}: o ataque vai no alvo escolhido, não no mais próximo`, l.join() === 'attack:1002,up', l.join());
+  if (process.env.MOBILE_SHOT) await page.screenshot({ path: `${process.env.MOBILE_SHOT}-alvo-${deviceName.replace(/\s/g, '')}.png` });
+  await page.evaluate(() => { world.list = world.list.filter(e => e.id !== 1002); });
+  await sleep(200);
+  check(`${deviceName}: alvo morto some`, !(await bar()).on);
+  const cr = await page.evaluate(() => { const c = Module.canvas.getBoundingClientRect(); return { x: c.left, y: c.top, k: c.width / Module.canvas.width }; });
+  await t.tap(cr.x + (W / 2) * cr.k, cr.y + (H / 2 - 80) * cr.k);
+  await sleep(300);
+  b0 = await bar();
+  check(`${deviceName}: tocar no monstro também o torna alvo`, b0.id === 1004 && b0.on, JSON.stringify(b0));
+  await page.evaluate(() => { world.auto[0] = 1; world.autoTarget = 1003; });
+  await sleep(200);
+  b0 = await bar();
+  check(`${deviceName}: com o macro ligado, mostra o alvo dele`, b0.id === 1003, JSON.stringify(b0));
+  await page.evaluate(() => { world.auto[0] = 0; world.autoTarget = 0; world.panels = 1 << 7; });
+  await sleep(200);
+  check(`${deviceName}: janela do jogo esconde o alvo`, !(await bar()).on);
+  await page.evaluate(() => { world.panels = 0; });
+  for (const [w, h] of [[landscape.width, landscape.height], [667, 285]]) {
+    await page.setViewportSize({ width: w, height: h });
+    await sleep(250);
+    const hit = await page.evaluate(() => {
+      const r = q => [...document.querySelectorAll(q)].filter(x => x.offsetWidth).map(x => x.getBoundingClientRect());
+      const over = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
+      const next = r('.wyd-hud-next')[0], panel = r('.wyd-target')[0], others = r('.wyd-hud-btn:not(.wyd-hud-next), .wyd-stick, .wyd-vitals');
+      return [panel, next].map(a => a ? others.filter(o => over(a, o)).length : -1).concat(over(panel, next), next.top >= 0);
+    });
+    check(`${deviceName}: alvo e botão não cobrem os outros (${w}x${h})`, hit.join() === '0,0,false,true', hit.join());
+  }
+  await page.setViewportSize(landscape);
+  await sleep(250);
 
   // Skills: 1 ofensiva (monstro), 2 de apoio (chão), 3 vazia; 0 na segunda página.
   const tapBtn = async title => { const b = await hudBtn(title).boundingBox(); await t.tap(b.x + b.width / 2, b.y + b.height / 2); await sleep(500); };

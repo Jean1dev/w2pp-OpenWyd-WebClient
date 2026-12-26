@@ -1456,3 +1456,12 @@ Estados permitidos: Pendente, Em andamento, Bloqueada (motivo específico), Vali
 - **Comandos e resultados:** `verify_mobile_ui.mjs` 484/484 (controles 152, login 40, PIN 24, seleção 48, automático 32, inventário 48, loja e banco 68, personagem 70, desktop 2; runtime falso, emulação Chromium); `settings:ui` 26, `loading:ui` 33, `chat:ui` 24 sem falha em Chromium (Firefox ausente); testes Python sem falha; build real com os patches 0001–0043, 0 símbolos indefinidos; `check_public_exports`: 0 problemas.
 - **Não executado:** dataset, servidor e aparelho reais. O usuário mostrou a loja aberta no aparelho, mas não relatou o resultado de comprar, vender ou usar o banco.
 - **Próximo passo:** no iPhone, ver uma loja cheia; gastar um ponto, colocar uma skill em um botão, aprender uma skill e relogar para conferir.
+
+## Sessão de 26/12/2026 — alvo no celular
+
+- **Pedido do usuário:** próxima etapa no mesmo PR (#62), sem relato de teste da anterior.
+- **Decisão:** [ADR 034](decisions/034-mobile-target.md).
+- **Arquivos:** novo `patches/openwyd/0044-target.patch`; `web/pad.js`, `web/mobile-hud.js`, `web/mobile.css`, `web/client.js`, `tools/verify_mobile_ui.mjs` (parte `controls`), ADR 034.
+- **Comandos e resultados:** `verify_mobile_ui.mjs` 504/504 (controles 172, login 40, PIN 24, seleção 48, automático 32, inventário 48, loja e banco 68, personagem 70, desktop 2; runtime falso, emulação Chromium); `settings:ui` 26, `loading:ui` 33, `chat:ui` 24 sem falha em Chromium (Firefox ausente); 16 testes Python; build real com os patches 0001–0044, 0 símbolos indefinidos; `check_public_exports`: 0 problemas.
+- **Não executado:** dataset, servidor e aparelho reais.
+- **Próximo passo:** no iPhone, trocar de alvo entre três monstros, atacar o escolhido e conferir a vida com a barra do jogo.
