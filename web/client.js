@@ -185,7 +185,7 @@ function probe() {
     },
     textInputActive: call("_wyd_text_input_active"),
     login: WydDevice.mobile ? { ...WydLogin.evidence, pin: { ...WydPin.evidence }, select: { ...WydSelect.evidence } } : null,
-    touch: WydDevice.mobile ? { ...WydTouch.evidence, ...WydMobileHud.evidence, pad: { ...WydPad.evidence, ...WydPad.state() }, auto: { ...WydAuto.evidence }, bag: { ...WydBag.evidence }, hero: { ...WydHero.evidence }, social: { ...WydSocial.evidence }, icons: { ...WydIcons.evidence } } : null,
+    touch: WydDevice.mobile ? { ...WydTouch.evidence, ...WydMobileHud.evidence, pad: { ...WydPad.evidence, ...WydPad.state() }, auto: { ...WydAuto.evidence }, bag: { ...WydBag.evidence }, hero: { ...WydHero.evidence }, social: { ...WydSocial.evidence }, map: { ...WydMap.evidence }, icons: { ...WydIcons.evidence } } : null,
     webgl2: call("_wyd_d3d9_is_webgl2"),
     glErrorTotal: call("_wyd_d3d9_gl_error_total"),
     settings: WydSettings.snapshot()
@@ -405,6 +405,8 @@ async function start() {
           openOriginal: tab => WydMobileHud.sendKey(WydMobileHud.keys[tab === WydHero.SKILLS ? "SKILL_WINDOW" : "CHARACTER"]) });
         WydSocial.attach({ call, onOpen: () => WydMobileHud.closeKeyboard(),
           openOriginal: () => WydMobileHud.sendKey(WydMobileHud.keys.PARTY) });
+        WydMap.attach({ call, heap: () => Module.HEAPU8, onOpen: () => WydMobileHud.closeKeyboard(),
+          openOriginal: () => WydMobileHud.sendKey(WydMobileHud.keys.MAP) });
       }
       canvas.focus();
       // Com um único servidor, a lista é pulada e o painel de login abre direto
@@ -462,6 +464,7 @@ async function start() {
               WydBag.update();
               WydHero.update();
               WydSocial.update();
+              WydMap.update();
             }
           }
           requestAnimationFrame(frame);

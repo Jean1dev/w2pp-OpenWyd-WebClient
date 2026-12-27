@@ -25,10 +25,11 @@ window.WydMobileHud = (() => {
     { ...letter("p", "Grupo", "Grupo (P)"), icon: "M9 5a3 3 0 1 1 0 6 3 3 0 0 1 0-6zM2 19c0-4 3-6 7-6s7 2 7 6M16 6a3 3 0 0 1 0 5M18 14c2 1 4 2 4 5" },
     { ...letter("x", "Missão", "Missões (X)"), icon: "M7 3h12v15a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3h11M7 3v15M10 8h6M10 12h6" }
   ];
-  // Abrem as telas próprias (web/bag.js, web/hero.js e web/social.js).
-  const [INVENTORY, SKILL_WINDOW, CHARACTER, , PARTY] = WINDOWS;
+  // Abrem as telas próprias (web/bag.js, web/hero.js, web/map.js e web/social.js).
+  const [INVENTORY, SKILL_WINDOW, CHARACTER, MAP, PARTY] = WINDOWS;
   const OWN = new Map([[INVENTORY, () => window.WydBag.press()], [SKILL_WINDOW, () => window.WydHero.press(window.WydHero.SKILLS)],
-    [CHARACTER, () => window.WydHero.press(window.WydHero.STATS)], [PARTY, () => window.WydSocial.press()]]);
+    [CHARACTER, () => window.WydHero.press(window.WydHero.STATS)], [PARTY, () => window.WydSocial.press()],
+    [MAP, () => window.WydMap.press()]]);
   const QUICK = [letter("q", "Q", "Atalho Q"), letter("w", "W", "Atalho W"), letter("e", "E", "Atalho E")];
   const SKILLS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"].map(digit);
   const PAGE = letter("z", "Pág", "Página da barra (Z)");
@@ -566,5 +567,5 @@ window.WydMobileHud = (() => {
     else if (state.textActive === 0 && (fieldSeen || performance.now() - openedAt > FIELD_WAIT_MS)) closeKeyboard();
   }
 
-  return { attach, update, vitals, marker, sendKey, onMiss, onCanvasTap, openKeyboard, closeKeyboard, evidence, keys: { WINDOWS, INVENTORY, SKILL_WINDOW, CHARACTER, PARTY, QUICK, SKILLS, PAGE, ESC, ENTER } };
+  return { attach, update, vitals, marker, sendKey, onMiss, onCanvasTap, openKeyboard, closeKeyboard, evidence, keys: { WINDOWS, INVENTORY, SKILL_WINDOW, CHARACTER, MAP, PARTY, QUICK, SKILLS, PAGE, ESC, ENTER } };
 })();

@@ -1,0 +1,49 @@
+Map for the phone page (ADR 036): block images, named places and camera angle.
+Read-only.
+
+diff --git a/webclient/client-wasm/compat/src/wyd_client_entry.cpp b/webclient/client-wasm/compat/src/wyd_client_entry.cpp
+index 9cd7e0e..d98a78a 100644
+--- a/webclient/client-wasm/compat/src/wyd_client_entry.cpp
++++ b/webclient/client-wasm/compat/src/wyd_client_entry.cpp
+@@ -2536,3 +2536,41 @@ extern "C" WYD_EXPORT int wyd_trade_done() {
+   f->OnControlEvent(B_EQUIP, 0);
+   return 1;
+ }
++
++// ---- Mobile map (ADR 036, read-only) ----
++// Nothing here sends a packet or changes the game.
++
++// RGBA8 128x128 image of one terrain block, from the same UI\mXXYY.wyt files as
++// TMGround::SetMiniMapData. 0 when the block has no image. The buffer is reused
++// by the next call.
++extern "C" WYD_EXPORT const uint8_t* wyd_map_tile(int bx, int by) {
++  static std::vector<uint8_t> pixels(128u * 128u * 4u);
++  if (!WydField() || !g_pTextureManager || bx < 0 || by < 0 || bx > 99 || by > 99) return nullptr;
++  char name[32]{};
++  std::snprintf(name, sizeof(name), "UI\\m%02d%02d.wyt", bx, by);
++  const int index = g_pTextureManager->GetUITextureIndex(name);
++  IDirect3DTexture9* texture = index >= 0 ? g_pTextureManager->GetUITexture(index, 2000) : nullptr;
++  return texture && WydD3D9Texture_ReadRGBA(texture, 0, 0, 128, 128, pixels.data()) ? pixels.data() : nullptr;
++}
++
++// minimap.dat, slots 0..255: 0 x, 1 y, 2 colour (ARGB). 0 in an empty slot.
++extern "C" WYD_EXPORT unsigned int wyd_map_place(int slot, int field) {
++  if (slot < 0 || slot >= 256) return 0;
++  const stMinimapPos& p = g_MinimapPos[slot];
++  return field == 0 ? p.nX : field == 1 ? p.nY : field == 2 ? p.dwColor : 0;
++}
++
++extern "C" WYD_EXPORT const char* wyd_map_place_name(int slot) {
++  return slot >= 0 && slot < 256 ? g_MinimapPos[slot].szTarget : "";
++}
++
++// Horizontal angle of the camera: it looks along (cos, sin) in world x, y.
++extern "C" WYD_EXPORT float wyd_map_camera() {
++  return WydField() && g_pObjectManager->m_pCamera ? g_pObjectManager->m_pCamera->m_fHorizonAngle : 0.78539819f;
++}
++
++// Is the original map on screen?
++extern "C" WYD_EXPORT int wyd_map_original() {
++  TMFieldScene* f = WydField();
++  return f && f->m_pMiniMapPanel && f->m_pMiniMapPanel->m_bVisible ? 1 : 0;
++}
