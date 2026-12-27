@@ -38,6 +38,9 @@ const FAKE_RUNTIME = `
     text: ["Foema", "", "Magia", "Magia_Negra", "Magia_Especial", "Magia_Branca", "", "", "", "", "120", "340", "88", "110%", "4.0%", "3", "Magia Branca", "Magia Negra", "Magia Especial"] };
   Object.assign(bag.items, { "4:0": [5000, 0, 0, 0, "Flecha_M\xe1gica", ["Alcance 5", "Mana 10"]], "4:2": [5002, 0, 0, 0, "Dom\xednio", ["Passiva"]], "4:9": [5009, 0, 0, 0, "Raio", []], "4:24": [5400, 0, 0, 0, "Avan\xe7ada", []],
     "5:0": [5000, 0, 0, 0, "Flecha_M\xe1gica", []], "5:1": [5001, 0, 0, 0, "Cura", ["Alcance 3", ...Array(12).fill(""), "Pontos : 4"]], "5:7": [5007, 0, 0, 0, "Mestra", []] });
+  // Grupo e troca: linhas [id, estado, nível, nome]; ofertas são itens de bag (6: e 7:).
+  const social = window.social = { party: [], near: {}, asking: 0, trade: [0, 0, 0, 0, 0, 0], wait: 0, bagLeft: 0, ok: 1, log: [],
+    act(...a) { social.log.push(a.join(":")); return social.ok; } };
   const world = window.world = {
     list: [], cursor: [0, 0], hover: 0, L: false, R: false, moving: false, panels: 0, slot: -1, log: [], auto: [0, 2, 30, 30], autoLog: [],
     at(id) { return id === 7 ? { sx: Module.canvas.width / 2, sy: Module.canvas.height / 2, x: 100, y: 100 } : world.list.find(e => e.id === id); },
@@ -93,7 +96,25 @@ const FAKE_RUNTIME = `
       return 4096;
     },
     _wyd_item_icon_size: w => belt.size[w],
-    _wyd_field_human_name: () => 0,
+    _wyd_field_human_name: id => social.near[id] ? bag.str(social.near[id]) : 0,
+    _wyd_field_human_present: id => world.at(id) ? 1 : 0,
+    _wyd_field_party_count: () => social.party.length,
+    _wyd_field_party_value: (r, f) => social.party[r]?.[f] ?? -1,
+    _wyd_party_name: r => bag.str(social.party[r]?.[3] ?? ""),
+    _wyd_social_next: after => Math.min(...world.list.map(e => e.id).filter(i => i > after && i < 1000 && i !== 7), Infinity) % Infinity || 0,
+    _wyd_party_invite: id => social.act("invite", id),
+    _wyd_party_answer: (id, yes) => { if (!yes) social.party = []; return social.act("join", id, yes); },
+    _wyd_party_remove: (r, id) => social.act("remove", r, id),
+    _wyd_trade_ask: id => social.act("ask", id),
+    _wyd_trade_request: () => bag.box === 601 ? social.asking : 0,
+    _wyd_trade_answer: (id, yes) => { const ok = social.act("answer", id, yes); if (ok === 1) bag.box = 0; return ok; },
+    _wyd_field_trade_value: f => social.trade[f],
+    _wyd_trade_offer: (s, i) => social.act("offer", s, i),
+    _wyd_trade_gold: n => { if (social.ok === 1) social.trade[4] = n; return social.act("gold", n); },
+    _wyd_trade_wait: () => social.wait,
+    _wyd_trade_check: on => { if (social.ok === 1) social.trade[2] = on; return social.act("check", on); },
+    _wyd_trade_cancel: () => { social.trade[0] = 0; world.panels = 0; return social.act("cancel"); },
+    _wyd_trade_done: () => { if (!social.bagLeft) return 0; social.bagLeft = 0; world.panels = 0; return 1; },
     // Bolsa: [índice, quantidade, refino, ações, nome, linhas]. As ações só
     // registram o pedido; quem muda a bolsa é a "resposta do servidor" (reply).
     _wyd_bag_pages: () => window.fakeInField ? bag.pages : 0,
@@ -255,7 +276,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 // Margens de um iPhone deitado, que a emulação informa como zero.
 const notch = (page, on) => page.evaluate(on => {
-  for (const q of ['.wyd-bag', '.wyd-hero']) document.querySelector(q).style.padding = on ? '4px 65px 25px' : '';
+  for (const e of document.querySelectorAll('.wyd-bag:not(.wyd-social-prompt), .wyd-hero')) e.style.padding = on ? '4px 65px 25px' : '';
 }, on);
 
 async function ready(page) {
@@ -302,7 +323,7 @@ function toScreen(box, boot, lx, ly) {
 }
 
 const browser = await chromium.launch({ headless: true });
-// Partes independentes, para rodar em paralelo: --part=controls|login|pin|select|auto|bag|counter|hero|desktop.
+// Partes independentes, para rodar em paralelo: --part=controls|login|pin|select|auto|bag|counter|hero|social|desktop.
 const part = process.argv.find(a => a.startsWith('--part='))?.slice(7);
 const phones = name => !part || part === name ? ['Pixel 7', 'iPhone 14'] : [];
 
@@ -1275,45 +1296,45 @@ for (const deviceName of phones('bag')) {
   await page.evaluate(() => { window.fakeInField = true; vit.score = [640, 1280, 90, 400, 119, 1234567]; });
   await sleep(600);
   const inv = '.wyd-hud-btn[title="Inventário (I)"]';
-  const cell = i => page.locator('.wyd-bag-cell').nth(i).tap();
-  const press = label => page.locator('.wyd-bag button:visible', { hasText: new RegExp(`^${label}$`) }).tap();
+  const cell = i => page.locator('#wyd-bag .wyd-bag-cell').nth(i).tap();
+  const press = label => page.locator('#wyd-bag button:visible', { hasText: new RegExp(`^${label}$`) }).tap();
   const shown = () => page.locator('#wyd-bag').isVisible();
   const log = () => page.evaluate(() => bag.log.splice(0).join());
-  const buttons = () => page.evaluate(() => [...document.querySelectorAll('.wyd-bag-right button')].filter(b => b.offsetWidth).map(b => b.textContent).join());
-  const note = () => page.locator('.wyd-bag-note').textContent();
+  const buttons = () => page.evaluate(() => [...document.querySelectorAll('#wyd-bag .wyd-bag-right button')].filter(b => b.offsetWidth).map(b => b.textContent).join());
+  const note = () => page.locator('#wyd-bag .wyd-bag-note').textContent();
   const shot = n => process.env.MOBILE_SHOT && page.screenshot({ path: `${process.env.MOBILE_SHOT}-bag-${n}-${deviceName.replace(/\s/g, '')}.png` });
   await page.evaluate(() => { fake.keys.length = 0; fake.mouse.length = 0; });
   await page.tap(inv);
   await sleep(200);
-  let s = await page.evaluate(() => ({ keys: fake.keys.length, mouse: fake.mouse.length, coin: document.querySelector('.wyd-bag-coin').textContent,
-    off: [...document.querySelectorAll('.wyd-bag-tab')].filter(b => b.offsetWidth).map(b => b.disabled).join(),
-    first: document.querySelector('.wyd-bag-cell').textContent, refine: document.querySelectorAll('.wyd-bag-cell')[6].textContent,
-    art: document.querySelector('.wyd-bag-cell canvas').width }));
+  let s = await page.evaluate(() => ({ keys: fake.keys.length, mouse: fake.mouse.length, coin: document.querySelector('#wyd-bag .wyd-bag-coin').textContent,
+    off: [...document.querySelectorAll('#wyd-bag .wyd-bag-tab')].filter(b => b.offsetWidth).map(b => b.disabled).join(),
+    first: document.querySelector('#wyd-bag .wyd-bag-cell').textContent, refine: document.querySelectorAll('#wyd-bag .wyd-bag-cell')[6].textContent,
+    art: document.querySelector('#wyd-bag .wyd-bag-cell canvas').width }));
   check(`${deviceName}: o botão abre a bolsa sem mandar nada ao jogo`, await shown() && s.keys === 0 && s.mouse === 0, JSON.stringify(s));
   check(`${deviceName}: ícone, quantidade, refino, gold e páginas bloqueadas`, s.art === 35 && s.first === '25' && s.refine === '+9'
     && s.coin === 'Gold: 1.234.567' && s.off === 'false,false,true,true,false', JSON.stringify(s));
   await cell(0);
-  s = await page.evaluate(() => ({ name: document.querySelector('.wyd-bag h3').textContent, lines: [...document.querySelectorAll('.wyd-bag-lines p')].map(p => [p.textContent, p.style.color]) }));
+  s = await page.evaluate(() => ({ name: document.querySelector('#wyd-bag h3').textContent, lines: [...document.querySelectorAll('#wyd-bag .wyd-bag-lines p')].map(p => [p.textContent, p.style.color]) }));
   check(`${deviceName}: descrição do jogo, com acento e cor legível`, s.name === 'Poção de Cura' && s.lines[0][0] === 'Recupera HP'
     && s.lines[0][1] === 'rgb(255, 255, 170)' && s.lines[1][1] === '', JSON.stringify(s));
   check(`${deviceName}: poção tem usar, descartar e atalhos`, await buttons() === '✕,Q,W,E,Usar,Descartar', await buttons());
   await press('W');
-  s = await page.evaluate(() => [...document.querySelectorAll('.wyd-bag-row button')].filter(b => b.offsetWidth && b.getAttribute('aria-pressed') === 'true').map(b => b.textContent).join());
+  s = await page.evaluate(() => [...document.querySelectorAll('#wyd-bag .wyd-bag-row button')].filter(b => b.offsetWidth && b.getAttribute('aria-pressed') === 'true').map(b => b.textContent).join());
   check(`${deviceName}: poção vai para o atalho W`, await log() === 'quick1:0:400' && s.includes('W') && await note() === 'Colocado no atalho W.', s);
   await shot('pocao');
   await press('Usar');
-  await page.locator('.wyd-bag-main', { hasText: 'Usar' }).tap({ force: true });
+  await page.locator('#wyd-bag .wyd-bag-main', { hasText: 'Usar' }).tap({ force: true });
   check(`${deviceName}: usar envia uma vez até a resposta`, await log() === 'use:0:400');
   await page.evaluate(() => { bag.items['1:0'][1] = 24; });
   await sleep(250);
-  s = await page.evaluate(() => document.querySelector('.wyd-bag-cell').textContent);
+  s = await page.evaluate(() => document.querySelector('#wyd-bag .wyd-bag-cell').textContent);
   await press('Usar');
   check(`${deviceName}: com a resposta, atualiza e libera`, s === '24' && await log() === 'use:0:400', s);
   await sleep(1900);
   check(`${deviceName}: sem resposta, avisa`, /Nada mudou/.test(await note()), await note());
 
   await press('Descartar');
-  s = await page.locator('.wyd-bag-ask p').textContent();
+  s = await page.locator('#wyd-bag .wyd-bag-ask p').textContent();
   await shot('descartar');
   check(`${deviceName}: descartar pergunta antes`, s === 'Descartar Poção de Cura (24 unidades)? Não dá para desfazer.' && await log() === '', s);
   await press('Cancelar');
@@ -1323,7 +1344,7 @@ for (const deviceName of phones('bag')) {
   check(`${deviceName}: confirmar descarta o item mostrado`, await log() === 'discard:0:400');
   await page.evaluate(() => { delete bag.items['1:0']; });
   await sleep(250);
-  check(`${deviceName}: item que saiu fecha a descrição`, await page.locator('.wyd-bag h3').textContent() === 'Toque em um item' && await buttons() === '✕');
+  check(`${deviceName}: item que saiu fecha a descrição`, await page.locator('#wyd-bag h3').textContent() === 'Toque em um item' && await buttons() === '✕');
 
   await cell(6);
   check(`${deviceName}: espada tem equipar e descartar`, await buttons() === '✕,Equipar,Descartar', await buttons());
@@ -1331,7 +1352,7 @@ for (const deviceName of phones('bag')) {
     await page.setViewportSize({ width: h === 285 ? 667 : view.width, height: h });
     await sleep(200);
     s = await page.evaluate(() => {
-      const b = document.querySelector('.wyd-bag-box').getBoundingClientRect(), all = [...document.querySelectorAll('.wyd-bag button')].filter(x => x.offsetWidth).map(x => x.getBoundingClientRect());
+      const b = document.querySelector('#wyd-bag .wyd-bag-box').getBoundingClientRect(), all = [...document.querySelectorAll('#wyd-bag button')].filter(x => x.offsetWidth).map(x => x.getBoundingClientRect());
       return { in: b.top >= 0 && b.left >= 0 && b.bottom <= innerHeight && b.right <= innerWidth, small: all.filter(r => r.width < 40 || r.height < 40).length,
         out: all.filter(r => r.bottom > b.bottom || r.right > b.right || r.top < b.top).length, b: [b.width, b.height] };
     });
@@ -1353,7 +1374,7 @@ for (const deviceName of phones('bag')) {
   await press('Equipados');
   await sleep(150);
   await shot('equipados');
-  s = await page.evaluate(() => [...document.querySelectorAll('.wyd-bag-cell')].filter(b => b.offsetWidth).map(b => b.querySelector('canvas').offsetWidth ? 'ícone' : b.textContent).join());
+  s = await page.evaluate(() => [...document.querySelectorAll('#wyd-bag .wyd-bag-cell')].filter(b => b.offsetWidth).map(b => b.querySelector('canvas').offsetWidth ? 'ícone' : b.textContent).join());
   check(`${deviceName}: espaços vazios mostram o nome, sem quadro por cima`, s.startsWith('ícone,Peito,Calça') && s.endsWith('Montaria,ícone'), s);
   await cell(0);
   s = await buttons();
@@ -1371,7 +1392,7 @@ for (const deviceName of phones('bag')) {
   s = await page.evaluate(() => JSON.stringify(fake.keys));
   check(`${deviceName}: janela original continua disponível`, !await shown() && s === JSON.stringify([[WM.KEYDOWN, 0x49], [WM.CHAR, 0x69], [WM.KEYUP, 0x49]]), s);
   await page.tap(inv);
-  await page.tap('.wyd-bag-close');
+  await page.tap('#wyd-bag .wyd-bag-close');
   check(`${deviceName}: fechar e sem erros de página`, !await shown() && errors.length === 0, errors.join(' | '));
   await context.close();
 }
@@ -1388,13 +1409,13 @@ for (const deviceName of phones('counter')) {
   await page.goto(base);
   await ready(page);
   const inv = '.wyd-hud-btn[title="Inventário (I)"]';
-  const cell = i => page.locator('.wyd-bag-cell').nth(i).tap();
-  const press = label => page.locator('.wyd-bag button:visible', { hasText: new RegExp(`^${label}$`) }).last().tap();
+  const cell = i => page.locator('#wyd-bag .wyd-bag-cell').nth(i).tap();
+  const press = label => page.locator('#wyd-bag button:visible', { hasText: new RegExp(`^${label}$`) }).last().tap();
   const shown = () => page.locator('#wyd-bag').isVisible();
   const log = () => page.evaluate(() => bag.log.splice(0).join());
   const texts = q => page.evaluate(q => [...document.querySelectorAll(q)].filter(b => b.offsetWidth).map(b => b.textContent).join(), q);
-  const actions = () => texts('.wyd-bag-right button');
-  const note = () => page.locator('.wyd-bag-note').textContent();
+  const actions = () => texts('#wyd-bag .wyd-bag-right button');
+  const note = () => page.locator('#wyd-bag .wyd-bag-note').textContent();
   const open = async (counter, panels) => { await page.evaluate(([c, p]) => { bag.counter = c; world.panels = p; }, [counter, panels]); await sleep(250); };
   const shot = n => process.env.MOBILE_SHOT && page.screenshot({ path: `${process.env.MOBILE_SHOT}-counter-${n}-${deviceName.replace(/\s/g, '')}.png` });
   const fits = async what => {
@@ -1404,8 +1425,8 @@ for (const deviceName of phones('counter')) {
       await notch(page, w === 852);
       await sleep(200);
       const s = await page.evaluate(() => {
-        const box = document.querySelector('.wyd-bag-box').getBoundingClientRect(), grid = document.querySelector('.wyd-bag-grid');
-        const all = [...document.querySelectorAll('.wyd-bag button')].filter(x => x.offsetWidth);
+        const box = document.querySelector('#wyd-bag .wyd-bag-box').getBoundingClientRect(), grid = document.querySelector('#wyd-bag .wyd-bag-grid');
+        const all = [...document.querySelectorAll('#wyd-bag button')].filter(x => x.offsetWidth);
         const rects = all.filter(x => !grid.contains(x)).map(x => x.getBoundingClientRect());
         return { in: box.top >= 0 && box.left >= 0 && box.bottom <= innerHeight && box.right <= innerWidth,
           small: all.map(x => x.getBoundingClientRect()).filter(r => r.width < 40 || r.height < 40).length,
@@ -1424,8 +1445,8 @@ for (const deviceName of phones('counter')) {
 
   // Loja.
   await open(1, SHOP);
-  check(`${deviceName}: a loja abre a tela sozinha, com abas e 27 espaços`, await shown() && await texts('.wyd-bag-tab') === 'Loja,Bolsa'
-    && await page.locator('.wyd-bag-cell:visible').count() === 27, await texts('.wyd-bag-tab'));
+  check(`${deviceName}: a loja abre a tela sozinha, com abas e 27 espaços`, await shown() && await texts('#wyd-bag .wyd-bag-tab') === 'Loja,Bolsa'
+    && await page.locator('#wyd-bag .wyd-bag-cell:visible').count() === 27, await texts('#wyd-bag .wyd-bag-tab'));
   await cell(0);
   const whole = q => page.evaluate(q => {
     const g = document.querySelector(q).getBoundingClientRect();
@@ -1436,21 +1457,21 @@ for (const deviceName of phones('counter')) {
     await page.setViewportSize({ width: w, height: h });
     await notch(page, w === 852);
     await sleep(200);
-    cuts.push(await whole('.wyd-bag-grid'));
+    cuts.push(await whole('#wyd-bag .wyd-bag-grid'));
   }
   await notch(page, false);
   await page.setViewportSize(view);
   check(`${deviceName}: os 27 itens da loja aparecem inteiros, sem rolar`, cuts.join() === '0,0,0', cuts.join());
-  check(`${deviceName}: item à venda mostra o preço do jogo e só Comprar`, await texts('.wyd-bag-price') === 'Preço : 105 (Imposto:5%)'
-    && await texts('.wyd-bag-lines p') === 'Recupera HP' && await actions() === '✕,Comprar', await actions());
+  check(`${deviceName}: item à venda mostra o preço do jogo e só Comprar`, await texts('#wyd-bag .wyd-bag-price') === 'Preço : 105 (Imposto:5%)'
+    && await texts('#wyd-bag .wyd-bag-lines p') === 'Recupera HP' && await actions() === '✕,Comprar', await actions());
   await fits('loja');
   await press('Comprar');
-  await page.locator('.wyd-bag-main', { hasText: 'Comprar' }).tap({ force: true });
+  await page.locator('#wyd-bag .wyd-bag-main', { hasText: 'Comprar' }).tap({ force: true });
   check(`${deviceName}: comprar envia uma vez até a resposta`, await log() === 'buy:0:400' && await note() === '');
   await page.evaluate(() => { bag.items['1:1'] = [400, 1, 0, 5, 'x', []]; vit.score[5] = 895; });
   await sleep(250);
-  check(`${deviceName}: com o item na bolsa, confirma e permite outra compra`, await note() === 'Comprado.' && await texts('.wyd-bag-coin') === 'Gold: 895'
-    && !await page.locator('.wyd-bag-main', { hasText: 'Comprar' }).isDisabled(), await note());
+  check(`${deviceName}: com o item na bolsa, confirma e permite outra compra`, await note() === 'Comprado.' && await texts('#wyd-bag .wyd-bag-coin') === 'Gold: 895'
+    && !await page.locator('#wyd-bag .wyd-bag-main', { hasText: 'Comprar' }).isDisabled(), await note());
   await press('Comprar');
   await page.evaluate(() => { bag.message = 'Gold insuficiente.'; });
   await sleep(1900);
@@ -1461,21 +1482,21 @@ for (const deviceName of phones('counter')) {
   check(`${deviceName}: bolsa cheia avisa`, await note() === 'Não há espaço na bolsa.' && await log() === 'buy:0:400');
   await page.evaluate(() => { bag.result = 1; });
   await cell(26);
-  check(`${deviceName}: a lista rola até o último item`, await texts('.wyd-bag h3') === 'Machado');
+  check(`${deviceName}: a lista rola até o último item`, await texts('#wyd-bag h3') === 'Machado');
 
   await press('Bolsa');
   await cell(0);
   const sellActions = await actions();
   await press('Vender');
-  let s = await texts('.wyd-bag-ask p');
+  let s = await texts('#wyd-bag .wyd-bag-ask p');
   check(`${deviceName}: vender pergunta antes, sem usar nem descartar`, sellActions === '✕,Vender' && s === 'Vender Poção de Cura (25 unidades)?' && await log() === '', `${sellActions} ${s}`);
   await press('Cancelar');
   await press('Vender');
-  await page.locator('.wyd-bag-ask .wyd-bag-danger').tap();
+  await page.locator('#wyd-bag .wyd-bag-ask .wyd-bag-danger').tap();
   check(`${deviceName}: confirmar vende o item mostrado`, await log() === 'sell:0:400');
   await page.evaluate(() => { delete bag.items['1:0']; });
   await sleep(250);
-  check(`${deviceName}: vendido fecha a descrição`, await note() === 'Vendido.' && await texts('.wyd-bag h3') === 'Toque em um item', await note());
+  check(`${deviceName}: vendido fecha a descrição`, await note() === 'Vendido.' && await texts('#wyd-bag h3') === 'Toque em um item', await note());
 
   await page.evaluate(() => { fake.keys.length = 0; });
   await press('Janela original');
@@ -1489,38 +1510,38 @@ for (const deviceName of phones('counter')) {
   await page.evaluate(() => { bag.box = 0; });
   await sleep(250);
   check(`${deviceName}: caixa do jogo aparece e depois a loja volta`, hidden && await shown());
-  await page.tap('.wyd-bag-close');
+  await page.tap('#wyd-bag .wyd-bag-close');
   await sleep(250);
   check(`${deviceName}: fechar fecha também a loja do jogo`, await log() === 'close' && !await shown());
 
   // Banco.
   await open(2, BANK);
-  check(`${deviceName}: o banco abre com três páginas e 40 espaços`, await shown() && await texts('.wyd-bag-tab') === 'Banco,Bolsa,1,2,3'
-    && await page.locator('.wyd-bag-cell:visible').count() === 40 && await actions() === '✕,Guardar gold,Retirar gold', await actions());
+  check(`${deviceName}: o banco abre com três páginas e 40 espaços`, await shown() && await texts('#wyd-bag .wyd-bag-tab') === 'Banco,Bolsa,1,2,3'
+    && await page.locator('#wyd-bag .wyd-bag-cell:visible').count() === 40 && await actions() === '✕,Guardar gold,Retirar gold', await actions());
   await fits('banco');
   await page.setViewportSize({ width: 852, height: 393 });
   await notch(page, true);
   await sleep(300);
-  const bankCut = await whole('.wyd-bag-grid');
+  const bankCut = await whole('#wyd-bag .wyd-bag-grid');
   await notch(page, false);
   await page.setViewportSize({ width: 667, height: 285 });
   await sleep(200);
-  const more = page.locator('.wyd-bag .wyd-more');
-  const from = [await more.textContent(), await whole('.wyd-bag-grid')];
+  const more = page.locator('#wyd-bag .wyd-more');
+  const from = [await more.textContent(), await whole('#wyd-bag .wyd-bag-grid')];
   // Arraste de verdade: o toque do Playwright rolaria a lista sozinho.
-  const g = await page.locator('.wyd-bag-grid').boundingBox();
+  const g = await page.locator('#wyd-bag .wyd-bag-grid').boundingBox();
   const cdp = await context.newCDPSession(page);
   const finger = (type, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: g.x + 60, y }] });
   await finger('touchStart', g.y + 130);
   for (let i = 1; i <= 10; i++) { await finger('touchMove', g.y + 130 - 8 * i); await sleep(16); }
   await finger('touchEnd');
   await sleep(300);
-  const dragged = await page.evaluate(() => document.querySelector('.wyd-bag-grid').scrollTop);
+  const dragged = await page.evaluate(() => document.querySelector('#wyd-bag .wyd-bag-grid').scrollTop);
   for (let i = 0; i < 5 && await more.textContent() === '▼'; i++) { await more.tap(); await sleep(200); }
-  const to = [await more.textContent(), await whole('.wyd-bag-grid')];
+  const to = [await more.textContent(), await whole('#wyd-bag .wyd-bag-grid')];
   await more.tap();
   check(`${deviceName}: banco inteiro na tela; na menor, arrasta ou usa o botão`, bankCut === 0 && from[0] === '▼' && from[1] > 0 && dragged > 20
-    && to.join() === '▲,0' && await page.evaluate(() => document.querySelector('.wyd-bag-grid').scrollTop) === 0, JSON.stringify({ bankCut, from, dragged, to }));
+    && to.join() === '▲,0' && await page.evaluate(() => document.querySelector('#wyd-bag .wyd-bag-grid').scrollTop) === 0, JSON.stringify({ bankCut, from, dragged, to }));
   await page.setViewportSize(view);
   await sleep(200);
   await cell(0);
@@ -1543,28 +1564,28 @@ for (const deviceName of phones('counter')) {
   await page.evaluate(() => { bag.result = 1; });
 
   await press('Gold');
-  s = await texts('.wyd-bag-lines p');
+  s = await texts('#wyd-bag .wyd-bag-lines p');
   await press('Guardar gold');
   for (const k of ['0', '2', '5', '000']) await press(k);
-  check(`${deviceName}: gold não passa do que há na bolsa`, s === 'Na bolsa: 895,No banco: 5.000' && await texts('.wyd-bag-value') === '895', `${s} ${await texts('.wyd-bag-value')}`);
+  check(`${deviceName}: gold não passa do que há na bolsa`, s === 'Na bolsa: 895,No banco: 5.000' && await texts('#wyd-bag .wyd-bag-value') === '895', `${s} ${await texts('#wyd-bag .wyd-bag-value')}`);
   await fits('gold');
   await press('⌫');
-  await page.locator('.wyd-bag-gold .wyd-bag-main').tap();
+  await page.locator('#wyd-bag .wyd-bag-gold .wyd-bag-main').tap();
   check(`${deviceName}: guardar gold envia o valor`, await log() === 'gold:0:89');
   await page.evaluate(() => { vit.score[5] -= 89; bag.bank += 89; });
   await sleep(250);
-  check(`${deviceName}: saldos novos aparecem`, await note() === 'Gold guardado.' && await texts('.wyd-bag-lines p') === 'Na bolsa: 806,No banco: 5.089', await note());
+  check(`${deviceName}: saldos novos aparecem`, await note() === 'Gold guardado.' && await texts('#wyd-bag .wyd-bag-lines p') === 'Na bolsa: 806,No banco: 5.089', await note());
   await press('Retirar gold');
   await press('Tudo');
-  await page.locator('.wyd-bag-gold .wyd-bag-main').tap();
+  await page.locator('#wyd-bag .wyd-bag-gold .wyd-bag-main').tap();
   check(`${deviceName}: retirar tudo`, await log() === 'gold:1:5089');
 
   // O jogo fechou a janela; a bolsa comum volta ao normal.
   await open(0, 0);
   const gone = !await shown();
   await page.tap(inv);
-  check(`${deviceName}: o jogo fecha o banco e a bolsa volta ao normal`, gone && await texts('.wyd-bag-tab') === '1,2,3,4,Equipados'
-    && await page.locator('.wyd-bag-cell:visible').count() === 15 && errors.length === 0, errors.join(' | '));
+  check(`${deviceName}: o jogo fecha o banco e a bolsa volta ao normal`, gone && await texts('#wyd-bag .wyd-bag-tab') === '1,2,3,4,Equipados'
+    && await page.locator('#wyd-bag .wyd-bag-cell:visible').count() === 15 && errors.length === 0, errors.join(' | '));
   await context.close();
 }
 
@@ -1831,6 +1852,184 @@ for (const deviceName of phones('auto')) {
   await context.close();
 }
 
+for (const deviceName of phones('social')) {
+  console.log(`\n# grupo e troca — ${deviceName}`);
+  const d = devices[deviceName];
+  const view = { width: d.viewport.height, height: d.viewport.width };
+  const context = await browser.newContext({ ...d, viewport: view, screen: view });
+  const page = await context.newPage();
+  page.setDefaultTimeout(5000);
+  const errors = [];
+  page.on('pageerror', e => errors.push(String(e)));
+  await page.goto(base);
+  await ready(page);
+  const hud = '.wyd-hud-btn[title="Grupo (P)"]';
+  const visible = id => page.locator(id).isVisible();
+  const press = (id, label) => page.locator(`${id} button:visible`, { hasText: new RegExp(`^${label}$`) }).first().tap();
+  const log = () => page.evaluate(() => social.log.splice(0).join());
+  const set = async (f, arg) => { await page.evaluate(f, arg); await sleep(300); };
+  const texts = q => page.evaluate(q => [...document.querySelectorAll(q)].filter(b => b.offsetWidth).map(b => b.textContent).join('|'), q);
+  const fits = async (id, what) => {
+    for (const [w, h] of [[view.width, view.height], [852, 393], [667, 285]]) {
+      await page.setViewportSize({ width: w, height: h });
+      await notch(page, w === 852);
+      await sleep(250);
+      const s = await page.evaluate(id => {
+        const root = document.querySelector(id), box = root.firstElementChild.getBoundingClientRect();
+        const all = [...root.querySelectorAll('button')].filter(x => x.offsetWidth);
+        const rects = all.filter(x => !x.closest('.wyd-social-list')).map(x => x.getBoundingClientRect());
+        return { in: box.top >= 0 && box.left >= 0 && box.bottom <= innerHeight && box.right <= innerWidth,
+          small: all.map(x => x.getBoundingClientRect()).filter(r => r.width < 39.5 || r.height < 39.5).length,
+          out: rects.filter(r => r.bottom > box.bottom || r.right > box.right || r.top < box.top || r.left < box.left).length,
+          over: rects.filter((r, i) => rects.some((q, j) => j > i && r.left < q.right - 1 && q.left < r.right - 1 && r.top < q.bottom - 1 && q.top < r.bottom - 1)).length };
+      }, id);
+      check(`${deviceName}: ${what} cabe na tela, sem sobrepor (${w}x${h})`, s.in && !s.small && !s.out && !s.over, JSON.stringify(s));
+      if (process.env.MOBILE_SHOT) await page.screenshot({ path: `${process.env.MOBILE_SHOT}-social-${what.replace(/\s/g, '-')}-${h}-${deviceName.replace(/\s/g, '')}.png` });
+    }
+    await notch(page, false);
+    await page.setViewportSize(view);
+    await sleep(100);
+  };
+  await set(() => {
+    window.fakeInField = true;
+    vit.score = [640, 1280, 90, 400, 119, 1000];
+    social.near = { 7: 'Eu', 21: 'Bruna', 22: 'Caio_Longe' };
+    world.list = [{ id: 22, x: 110, y: 100, sx: 9, sy: 9 }, { id: 21, x: 102, y: 100, sx: 9, sy: 9, life: 80 }, { id: 1500, mob: true, x: 101, y: 100, sx: 9, sy: 9 }];
+  });
+
+  // Grupo: lista, convite, tirar e sair.
+  await page.tap(hud);
+  await sleep(300);
+  check(`${deviceName}: o botão Grupo abre a tela, com os jogadores do mais perto ao mais longe`, await visible('#wyd-social')
+    && await texts('.wyd-social-col:last-child .wyd-social-row b') === 'Bruna|Caio Longe', await texts('.wyd-social-row b'));
+  await press('#wyd-social', 'Convidar');
+  await page.locator('#wyd-social button', { hasText: 'Convidar' }).first().tap({ force: true });
+  check(`${deviceName}: convidar envia uma vez e avisa`, await log() === 'invite:21' && /Convite enviado a Bruna/.test(await texts('#wyd-social .wyd-bag-note')));
+  await set(() => { social.party = [[7, 2, 119, 'Eu'], [21, 0, 99, 'Bruna']]; });
+  await sleep(1500);
+  const rows = await texts('.wyd-social-col:first-child .wyd-social-row small');
+  check(`${deviceName}: o grupo mostra nível, líder e vida`, rows === 'Nv 120 · líder · você|Nv 100 · 80% de vida', rows);
+  await fits('#wyd-social', 'grupo');
+  await press('#wyd-social', 'Tirar');
+  const asked = await texts('.wyd-social-confirm p');
+  check(`${deviceName}: tirar pergunta antes`, asked === 'Tirar Bruna do grupo?' && await log() === '', asked);
+  await fits('#wyd-social', 'grupo-pergunta');
+  await page.locator('.wyd-social-confirm .wyd-bag-danger').tap();
+  check(`${deviceName}: confirmar tira a pessoa mostrada`, await log() === 'remove:1:21');
+  await set(() => { social.party = []; });
+  check(`${deviceName}: a resposta do servidor aparece`, await texts('#wyd-social .wyd-bag-note') === 'Bruna saiu do grupo.');
+  await set(() => { social.party = [[21, 2, 99, 'Bruna'], [7, 0, 119, 'Eu']]; });
+  const asMember = await texts('.wyd-social-list button');
+  check(`${deviceName}: quem não é líder só pode sair ou trocar`, asMember === 'Sair|Trocar|Trocar', asMember);
+  await press('#wyd-social', 'Sair');
+  await page.locator('.wyd-social-confirm .wyd-bag-danger').tap();
+  check(`${deviceName}: sair usa a própria linha`, await log() === 'remove:1:7');
+  await sleep(1900);
+  check(`${deviceName}: sem resposta, avisa`, /Nada mudou/.test(await texts('#wyd-social .wyd-bag-note')));
+  await set(() => { social.party = []; social.ok = -1; });
+  await press('#wyd-social', 'Trocar');
+  check(`${deviceName}: troca longe demais avisa`, await log() === 'ask:21' && /Chegue mais perto/.test(await texts('#wyd-social .wyd-bag-note')));
+  await page.evaluate(() => { social.ok = 1; fake.keys.length = 0; });
+  await press('#wyd-social', 'Mostrar a lista do jogo');
+  check(`${deviceName}: a lista original continua a um toque`, await page.evaluate(() => fake.keys.some(k => k[1] === 0x50)) && !await visible('#wyd-social'));
+
+  // Convite recebido.
+  await page.tap(hud);
+  await set(() => { social.party = [[21, 1, 99, 'Bruna']]; });
+  const waits = !await visible('#wyd-social-prompt');
+  await press('#wyd-social', '✕');
+  await sleep(300);
+  const invited = await texts('#wyd-social-prompt p');
+  check(`${deviceName}: convite aparece fora das outras telas, com nome e nível`, waits && invited.startsWith('Bruna (nível 100) chamou você para um grupo.'), invited);
+  await fits('#wyd-social-prompt', 'convite');
+  await press('#wyd-social-prompt', 'Aceitar');
+  const gone = !await visible('#wyd-social-prompt');
+  await sleep(1900);
+  check(`${deviceName}: aceitar envia; sem resposta, o convite volta com aviso`, await log() === 'join:21:1' && gone && /não aceitou/.test(await texts('#wyd-social-prompt p')));
+  await press('#wyd-social-prompt', 'Recusar');
+  await sleep(300);
+  check(`${deviceName}: recusar limpa o convite`, await log() === 'join:21:0' && !await visible('#wyd-social-prompt'));
+
+  // Pedido de troca recebido.
+  await set(() => { social.asking = 21; bag.box = 601; });
+  check(`${deviceName}: pedido de troca mostra quem pede`, await texts('#wyd-social-prompt p') === 'Bruna quer fazer uma troca com você.|' || await texts('#wyd-social-prompt p') === 'Bruna quer fazer uma troca com você.', await texts('#wyd-social-prompt p'));
+  await press('#wyd-social-prompt', 'Recusar');
+  await set(() => { bag.box = 601; });
+  await press('#wyd-social-prompt', 'Aceitar');
+  check(`${deviceName}: recusar e aceitar apertam a caixa do jogo`, await log() === 'answer:21:0,answer:21:1');
+
+  // Troca.
+  const PANELS = 1 << 5 | 1 << 7;
+  await set(p => { social.trade = [1, 21, 0, 0, 0, 0]; world.panels = p; }, PANELS);
+  check(`${deviceName}: a troca abre sozinha, com os dois lados de 15 espaços`, await visible('#wyd-trade') && !await visible('#wyd-bag')
+    && await page.locator('#wyd-trade .wyd-bag-cell:visible').count() === 30 && await texts('.wyd-trade-side h3') === 'Você dá|Bruna dá');
+  await fits('#wyd-trade', 'troca');
+  await press('#wyd-trade', 'Bolsa 1');
+  await page.locator('.wyd-trade-bag .wyd-bag-cell').nth(6).tap();
+  await fits('#wyd-trade', 'troca-bolsa');
+  await press('#wyd-trade', 'Colocar na troca');
+  check(`${deviceName}: colocar item envia o item mostrado`, await log() === 'offer:6:1100' && await texts('#wyd-trade .wyd-bag-note') === 'Colocado na troca.');
+  await page.evaluate(() => { social.ok = -2; });
+  await page.locator('.wyd-trade-bag .wyd-bag-cell').nth(0).tap();
+  await press('#wyd-trade', 'Colocar na troca');
+  check(`${deviceName}: item que não se troca é recusado com aviso`, await texts('#wyd-trade .wyd-bag-note') === 'Este item não pode ser trocado.');
+  await page.evaluate(() => { social.ok = 1; social.log.length = 0; bag.items['6:0'] = bag.items['1:6']; });
+  await press('#wyd-trade', 'Gold');
+  for (const k of ['9', '000', '0']) await press('#wyd-trade', k);
+  const capped = await texts('.wyd-bag-value');
+  await fits('#wyd-trade', 'troca-gold');
+  await press('#wyd-trade', '⌫');
+  await press('#wyd-trade', 'Oferecer gold');
+  await sleep(300);
+  check(`${deviceName}: gold não passa do que existe e só entra uma vez`, capped === '1.000' && await log() === 'gold:100'
+    && await page.locator('#wyd-trade .wyd-bag-tab', { hasText: 'Gold' }).isDisabled(), capped);
+
+  await press('#wyd-trade', 'Confirmar');
+  let q = await texts('#wyd-trade .wyd-bag-ask p');
+  check(`${deviceName}: confirmar resume os dois lados antes`, q === 'Você dá 1 item e 100 de gold e recebe nada. Depois não dá para desfazer.' && await log() === '', q);
+  await fits('#wyd-trade', 'troca-pergunta');
+  await set(() => { bag.items['7:0'] = [1101, 0, 0, 0, 'Machado', ['Ataque 90']]; social.wait = 1900; });
+  check(`${deviceName}: oferta alterada fecha a pergunta, avisa e segura o botão`, !await page.locator('#wyd-trade .wyd-bag-ask').isVisible()
+    && /Bruna mudou a oferta/.test(await texts('#wyd-trade .wyd-bag-note')) && await page.locator('#wyd-trade button:visible', { hasText: 'Aguarde 2 s' }).isDisabled());
+  await page.locator('.wyd-trade-side').nth(1).locator('.wyd-bag-cell').first().tap();
+  check(`${deviceName}: item do outro mostra a descrição`, await texts('#wyd-trade .wyd-bag-detail h3') === 'Machado');
+  await set(() => { social.wait = 0; });
+  // Mudança entre o desenho e o toque: não confirma.
+  await press('#wyd-trade', 'Confirmar');
+  await page.evaluate(() => {
+    bag.items['7:1'] = [1400, 0, 5, 0, 'Arco +5', []];
+    [...document.querySelectorAll('#wyd-trade .wyd-bag-ask button')].at(-1).click();
+  });
+  check(`${deviceName}: oferta trocada na hora do toque não é confirmada`, await log() === '' && /mudou a oferta/.test(await texts('#wyd-trade .wyd-bag-note')));
+  await sleep(300);
+  await press('#wyd-trade', 'Confirmar');
+  q = await texts('#wyd-trade .wyd-bag-ask p');
+  await press('#wyd-trade', 'Confirmar troca');
+  await sleep(300);
+  check(`${deviceName}: confirma a oferta mostrada`, /recebe 2 itens\./.test(q) && await log() === 'check:1' && /✓/.test(await texts('.wyd-trade-state')), q);
+  await set(() => { social.trade[3] = 1; });
+  await sleep(4300);
+  check(`${deviceName}: dois confirmados sem conclusão explica o que fazer`, /Desmarque e confirme/.test(await texts('#wyd-trade .wyd-bag-note')));
+  await press('#wyd-trade', 'Desmarcar');
+  check(`${deviceName}: desmarcar é direto`, await log() === 'check:0');
+  await press('#wyd-trade', 'Janela original');
+  await sleep(300);
+  const away = !await visible('#wyd-trade');
+  await page.evaluate(() => WydSocial.press());
+  check(`${deviceName}: janela original fica à vista e o botão Grupo volta`, away && await visible('#wyd-trade'));
+
+  await set(() => { social.trade = [0, 0, 0, 0, 0, 0]; social.bagLeft = 1; world.panels = 1 << 7; delete bag.items['1:6']; });
+  check(`${deviceName}: troca concluída fecha a bolsa original e avisa`, !await visible('#wyd-trade') && await texts('.wyd-social-toast') === 'Troca concluída. Confira a bolsa.'
+    && await page.evaluate(() => social.bagLeft === 0 && world.panels === 0), await texts('.wyd-social-toast'));
+  await set(p => { for (const k of ['6:0', '7:0', '7:1']) delete bag.items[k]; social.trade = [1, 21, 0, 0, 0, 0]; world.panels = p; }, PANELS);
+  await press('#wyd-trade', 'Cancelar troca');
+  await sleep(100);
+  check(`${deviceName}: cancelar fecha a troca e avisa`, await log() === 'cancel' && !await visible('#wyd-trade') && await texts('.wyd-social-toast') === 'Troca cancelada.');
+  await set(() => { window.fakeInField = false; });
+  check(`${deviceName}: sair do jogo fecha tudo`, !await visible('#wyd-social') && !await visible('#wyd-trade') && errors.length === 0, errors.join());
+  await context.close();
+}
+
 // 13. Desktop continua desktop (sem toque, ponteiro fino).
 if (!part || part === 'desktop') {
   console.log('\n# desktop');
@@ -1848,7 +2047,7 @@ if (!part || part === 'desktop') {
   await ready(page);
   const s = await page.evaluate(() => ({ ui: document.documentElement.dataset.ui ?? null, boot: fake.bootCanvas,
     hud: !!document.getElementById('wyd-hud'), rotate: getComputedStyle(document.getElementById('wyd-rotate')).display,
-    kb: !!document.getElementById('wyd-keyboard') || !!document.getElementById('wyd-login') || !!document.getElementById('wyd-pin') || !!document.getElementById('wyd-auto') || !!document.getElementById('wyd-select') }));
+    kb: !!document.getElementById('wyd-keyboard') || !!document.getElementById('wyd-login') || !!document.getElementById('wyd-pin') || !!document.getElementById('wyd-auto') || !!document.getElementById('wyd-select') || !!document.getElementById('wyd-social') }));
   check('desktop: layout inalterado', s.ui === null && s.boot.join('x') === '800x600' && !s.hud && !s.kb && s.rotate === 'none', JSON.stringify(s));
   const c = await page.evaluate(() => ({ hidden: document.getElementById('chat').hidden,
     sockets: (window.__sockets || []).filter(u => /chat/i.test(u)).length }));

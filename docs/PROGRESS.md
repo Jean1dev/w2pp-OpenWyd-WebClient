@@ -1465,3 +1465,12 @@ Estados permitidos: Pendente, Em andamento, Bloqueada (motivo específico), Vali
 - **Comandos e resultados:** `verify_mobile_ui.mjs` 504/504 (controles 172, login 40, PIN 24, seleção 48, automático 32, inventário 48, loja e banco 68, personagem 70, desktop 2; runtime falso, emulação Chromium); `settings:ui` 26, `loading:ui` 33, `chat:ui` 24 sem falha em Chromium (Firefox ausente); 16 testes Python; build real com os patches 0001–0044, 0 símbolos indefinidos; `check_public_exports`: 0 problemas.
 - **Não executado:** dataset, servidor e aparelho reais.
 - **Próximo passo:** no iPhone, trocar de alvo entre três monstros, atacar o escolhido e conferir a vida com a barra do jogo.
+
+## Sessão de 26/12/2026 — grupo e troca no celular
+
+- **Pedido do usuário:** seguir para a próxima etapa, sem relato de teste das partes dos PRs #61 e #62.
+- **Decisão:** [ADR 035](decisions/035-mobile-social.md).
+- **Arquivos:** novos `patches/openwyd/0045-social.patch`, `web/social.js`, `web/social.css`; `web/client.js`, `web/client.html`, `web/mobile-hud.js`, `tools/verify_mobile_ui.mjs` (parte `social`), ADR 035.
+- **Comandos e resultados:** `verify_mobile_ui.mjs` 608/608 (controles 172, login 40, PIN 24, seleção 48, automático 32, inventário 48, loja e banco 68, personagem 70, grupo e troca 104, desktop 2; runtime falso, emulação Chromium); `settings:ui` 26, `loading:ui` 33, `chat:ui` 24 sem falha em Chromium (Firefox ausente); 16 testes Python; build real com os patches 0001–0045, 0 símbolos indefinidos; `check_public_exports`: 0 problemas.
+- **Não executado:** dataset, servidor, aparelho e duas sessões reais.
+- **Próximo passo:** com duas contas, convidar, aceitar, tirar e sair; trocar um item barato e um pouco de gold; relogar as duas e conferir as bolsas.

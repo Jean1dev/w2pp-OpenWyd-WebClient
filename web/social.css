@@ -1,0 +1,44 @@
+/* Grupo e troca do celular (web/social.js, ADR 035). Usa a base de bag.css. */
+.wyd-social .wyd-bag-box { position: relative; flex-direction: column; gap: 6px; width: min(760px, 100%); height: min(340px, 100%); text-align: left; }
+.wyd-social .wyd-bag-close { top: 4px; right: 4px; }
+.wyd-social-cols { flex: 1; min-height: 0; display: grid; grid-template-columns: 2fr 3fr; gap: 14px; }
+.wyd-social-col { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 4px; }
+.wyd-social-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 24px; }
+.wyd-social .wyd-social-head { min-height: 44px; }
+.wyd-social-col:last-child .wyd-social-head { padding-right: 48px; }
+.wyd-social-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; }
+.wyd-social-row { display: flex; align-items: center; gap: 6px; padding: 3px 0; border-bottom: 1px solid rgba(143, 111, 44, .35); }
+.wyd-social-row > div { flex: 1; min-width: 0; min-height: 44px; display: flex; flex-direction: column; justify-content: center; }
+.wyd-social-row b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wyd-social-row small { color: #b9ad8d; font-size: 12px; }
+.wyd-social-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.wyd-social-foot .wyd-bag-link { flex: none; margin-left: auto; }
+.wyd-social-confirm { display: flex; align-items: center; gap: 8px; }
+.wyd-social-confirm p { flex: 1; }
+
+/* O convite não para o jogo: só o cartão recebe toque. */
+.wyd-social-prompt { z-index: 26; align-items: flex-start; padding-top: calc(env(safe-area-inset-top) + 56px); background: none; pointer-events: none; }
+.wyd-social-prompt.wyd-social-modal { align-items: center; padding-top: 0; background: rgba(8, 7, 5, .92); pointer-events: auto; }
+.wyd-social-card { pointer-events: auto; box-sizing: border-box; width: min(340px, 90vw); display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; background: rgba(21, 23, 27, .97); border: 1px solid var(--gold-deep); border-radius: 12px; }
+.wyd-social-toast {
+  position: fixed; z-index: 26; top: calc(env(safe-area-inset-top) + 56px); left: 50%; transform: translateX(-50%); margin: 0; padding: 8px 14px;
+  background: rgba(21, 23, 27, .97); color: #efe6d2; border: 1px solid var(--gold-deep); border-radius: 10px; font: 600 14px/1.3 system-ui, sans-serif; pointer-events: none;
+}
+.wyd-social-toast[hidden] { display: none; }
+
+.wyd-trade { --cell: min(46px, calc((100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 156px) / 3)); }
+.wyd-trade .wyd-bag-left { width: 438px; }
+.wyd-trade .wyd-bag-right { flex: 1 1 250px; width: 200px; }
+.wyd-trade-sides { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.wyd-trade-side { min-width: 0; padding: 2px; border: 1px solid transparent; border-radius: 8px; }
+.wyd-trade-side h3 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+.wyd-trade-side .wyd-bag-grid { grid-template-columns: repeat(5, 1fr); gap: 1px; max-height: none; overflow: visible; }
+.wyd-trade-side h3 { flex: 1; text-align: left; }
+.wyd-trade-side .wyd-bag-price { flex: none; font-size: 12px; }
+.wyd-trade-state { flex: none; font-size: 12px; color: #a9d98a; }
+.wyd-trade-ok { border-color: #7fae5f; }
+.wyd-trade-changed { border-color: #e08a5a; }
+.wyd-trade-bag { grid-template-columns: repeat(5, 1fr); }
+.wyd-trade-gold { flex: none; }
+.wyd-trade .wyd-bag-row { flex-wrap: wrap; }
+.wyd-trade .wyd-bag-row button { flex: 1 1 auto; }
