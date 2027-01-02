@@ -338,7 +338,7 @@ function toScreen(box, boot, lx, ly) {
 }
 
 const browser = await chromium.launch({ headless: true });
-// Partes independentes, para rodar em paralelo: --part=controls|login|pin|select|auto|bag|counter|hero|social|map|desktop.
+// Partes independentes, para rodar em paralelo: --part=controls|login|pin|select|auto|bag|counter|hero|social|map|perf|desktop.
 const part = process.argv.find(a => a.startsWith('--part='))?.slice(7);
 const phones = name => !part || part === name ? ['Pixel 7', 'iPhone 14'] : [];
 
@@ -2042,6 +2042,117 @@ for (const deviceName of phones('social')) {
   check(`${deviceName}: cancelar fecha a troca e avisa`, await log() === 'cancel' && !await visible('#wyd-trade') && await texts('.wyd-social-toast') === 'Troca cancelada.');
   await set(() => { window.fakeInField = false; });
   check(`${deviceName}: sair do jogo fecha tudo`, !await visible('#wyd-social') && !await visible('#wyd-trade') && errors.length === 0, errors.join());
+  await context.close();
+}
+
+// O limitador com telas de várias taxas e o relógio simulado: um minuto de verdade não caberia aqui.
+if (!part || part === 'perf') {
+  console.log('\n# fluidez — relógio simulado');
+  const source = readFileSync(join(WEB, 'perf.js'), 'utf8');
+  const run = (saved, hz, ms, jitter = 0, from = 0) => {
+    const store = { 'wyd.perf': saved };
+    const window = {};
+    let clock = 0;
+    new Function('window', 'localStorage', 'performance', 'document', source)(window,
+      { getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = v; } }, { now: () => clock }, {});
+    let frames = 0;
+    const n = Math.round(ms * hz / 1000);
+    for (let i = 1; i <= n; i++) {
+      const now = 1000 + from + i * 1000 / hz + (i % 2 ? jitter : -jitter);
+      if (!window.WydPerf.due(now)) continue;
+      clock += 9;
+      frames++;
+      window.WydPerf.done(now, true);
+    }
+    return { rate: frames * 1000 / ms, e: window.WydPerf.evidence };
+  };
+  for (const [hz, cap, want] of [[60, 60, 60], [90, 60, 60], [120, 60, 60], [144, 60, 60], [60, 30, 30], [90, 30, 30], [120, 30, 30], [30, 60, 30], [45, 60, 45]]) {
+    const r = run(JSON.stringify({ cap }), hz, 10000, 1);
+    check(`tela de ${hz} Hz com limite ${cap}: ${want} quadros`, Math.abs(r.rate - want) <= want * 0.02, r.rate.toFixed(1));
+  }
+  const long = run(null, 60, 185000);
+  check('medidor: início, último minuto, tempo e custo', long.e.first === 60 && long.e.recent === 60 && long.e.minutes === 3
+    && long.e.work === 9 && long.e.fps === 60, JSON.stringify(long.e));
+  check('preferência estragada vale o padrão', run('{"cap":7', 120, 2000).e.cap === 60);
+}
+
+for (const deviceName of phones('perf')) {
+  console.log(`\n# fluidez — ${deviceName}`);
+  const d = devices[deviceName];
+  const view = { width: d.viewport.height, height: d.viewport.width };
+  const context = await browser.newContext({ ...d, viewport: view, screen: view });
+  const page = await context.newPage();
+  page.setDefaultTimeout(5000);
+  const errors = [];
+  page.on('pageerror', e => errors.push(String(e)));
+  await page.goto(base);
+  await ready(page);
+  await page.evaluate(() => { window.fakeInField = true; vit.score = [640, 1280, 90, 400, 119, 1000]; });
+  await sleep(600);
+  // Quadros do jogo por quadro da tela: não depende de a máquina do teste estar lenta.
+  const ratio = () => page.evaluate(() => new Promise(done => {
+    const from = clientEvidence.frames, began = performance.now();
+    let screen = 0;
+    const tick = () => { screen++; const ms = performance.now() - began; if (ms < 1500) return requestAnimationFrame(tick); done({ game: clientEvidence.frames - from, screen, ms }); };
+    requestAnimationFrame(tick);
+  }));
+  let r = await ratio();
+  check(`${deviceName}: padrão fluido roda todo quadro da tela`, r.game >= r.screen * 0.9 && r.game * 1000 / r.ms <= 63, JSON.stringify(r));
+  check(`${deviceName}: medidor escondido por padrão`, !await page.locator('.wyd-fps').isVisible());
+
+  await page.tap('.wyd-settings > summary');
+  await page.selectOption('#wyd-fps', '30');
+  const covered = await page.evaluate(() => [...document.querySelectorAll('.wyd-settings-panel button, .wyd-settings-panel select')].filter(e => {
+    e.scrollIntoView({ block: 'nearest' });
+    const b = e.getBoundingClientRect();
+    return b.width && [0.05, 0.5, 0.95].some(k => !e.contains(document.elementFromPoint(b.left + b.width * k, b.top + b.height / 2)));
+  }).map(e => e.id || e.textContent));
+  check(`${deviceName}: nada cobre o painel de configurações`, covered.length === 0, covered.join());
+  await page.locator('#wyd-fps-meter').scrollIntoViewIfNeeded();
+  await page.tap('#wyd-fps-meter');
+  if (process.env.MOBILE_SHOT) await page.screenshot({ path: `${process.env.MOBILE_SHOT}-perf-painel-${deviceName.replace(' ', '')}.png` });
+  await page.tap('.wyd-settings > summary');
+  r = await ratio();
+  check(`${deviceName}: economia fica em 30, sem recarregar`, r.game * 1000 / r.ms <= 32 && r.game * 1000 / r.ms >= 24, JSON.stringify(r));
+  const text = await page.locator('.wyd-fps').textContent();
+  check(`${deviceName}: medidor mostra FPS, custo e tempo`, /^FPS (2[4-9]|3[0-2]) · \d+ ms · 0 min$/.test(text), text);
+  const boxes = await page.evaluate(() => {
+    const b = document.querySelector('.wyd-fps').getBoundingClientRect();
+    const over = [...document.querySelectorAll('#wyd-hud button, .wyd-pad-stick, .wyd-vitals')].filter(e => {
+      const r = e.getBoundingClientRect();
+      return r.width && r.left < b.right && r.right > b.left && r.top < b.bottom && r.bottom > b.top;
+    });
+    return over.map(e => e.className);
+  });
+  check(`${deviceName}: medidor não cobre botão nem barra`, boxes.length === 0, boxes.join());
+  if (process.env.MOBILE_SHOT) await page.screenshot({ path: `${process.env.MOBILE_SHOT}-perf-medidor-${deviceName.replace(' ', '')}.png` });
+
+  // O jogo lê o botão uma vez por quadro: com 30, o toque ainda precisa de 2 quadros do jogo.
+  const cdp = await context.newCDPSession(page);
+  await page.evaluate(() => {
+    window.held = [];
+    const mouse = Module._wyd_mouse_event;
+    let from = 0;
+    Module._wyd_mouse_event = (m, ...rest) => {
+      if (m === 0x0201) from = clientEvidence.frames;
+      if (m === 0x0202) held.push(clientEvidence.frames - from);
+      return mouse(m, ...rest);
+    };
+  });
+  for (let i = 0; i < 4; i++) {
+    await touch(cdp).tap(view.width * 0.4, view.height * 0.4);
+    await sleep(260);
+  }
+  const held = await page.evaluate(() => window.held);
+  check(`${deviceName}: em 30 o toque dura pelo menos 2 quadros do jogo`, held.length === 4 && held.every(n => n >= 2), held.join());
+
+  await page.reload();
+  await ready(page);
+  await page.evaluate(() => { window.fakeInField = true; vit.score = [640, 1280, 90, 400, 119, 1000]; });
+  await sleep(600);
+  check(`${deviceName}: escolhas lembradas`, await page.evaluate(() => document.getElementById('wyd-fps').value) === '30'
+    && await page.locator('.wyd-fps').isVisible());
+  check(`${deviceName}: nenhum erro de página`, errors.length === 0, errors.join());
   await context.close();
 }
 

@@ -219,3 +219,15 @@
   display: block; width: 100%; min-height: 44px; font: 600 16px system-ui, sans-serif; color: #1c160a;
   background: #e2bf68; border: 0; border-radius: 8px;
 }
+
+/* Medidor de fluidez (perf.js), logo abaixo das barras. Não recebe toque. */
+.wyd-fps { display: none; }
+.wyd-hud-field .wyd-fps:not([hidden]) {
+  display: block; position: absolute; left: calc(env(safe-area-inset-left) + 8px); top: calc(env(safe-area-inset-top) + 74px);
+  padding: 2px 6px; border-radius: 4px; background: rgba(12, 10, 8, .7); color: #f6eed8; pointer-events: none;
+  font: 600 11px/14px system-ui, sans-serif; font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+
+/* Com o painel ⚙ aberto, os controles de jogo não podem cobri-lo nem receber o toque. */
+#wyd-hud:has(.wyd-settings[open]) > :not(:has(.wyd-settings)) { opacity: .25; pointer-events: none; }
+#wyd-hud:has(.wyd-settings[open]) > :has(.wyd-settings) { z-index: 5; }

@@ -32,6 +32,7 @@ window.WydTouch = (() => {
   let send = () => {};
   let point = () => ({ x: 0, y: 0 });
   let onTap = () => {};
+  let gameFrames = null;       // contador de quadros do jogo; sem ele, conta os da tela
   let busy = () => false;      // o pad (pad.js) está usando o cursor
   const pointers = new Map();   // pointerId → {x, y} em coordenadas da tela
   let one = null;               // gesto de um dedo
@@ -57,11 +58,12 @@ window.WydTouch = (() => {
   }
 
   function scheduleTapUp(x, y) {
-    const pending = { x, y, frames: 0, elapsed: false, raf: 0, timer: 0 };
+    const pending = { x, y, frames: 0, from: gameFrames?.() ?? 0, elapsed: false, raf: 0, timer: 0 };
     const done = () => { if (tapUp === pending && pending.elapsed && pending.frames >= TUNING.tapFrames) flushTapUp(); };
     const tick = () => {
       if (tapUp !== pending) return;
-      pending.frames++;
+      // Com limite de quadros (perf.js), nem todo quadro da tela roda o jogo.
+      pending.frames = gameFrames ? gameFrames() - pending.from : pending.frames + 1;
       pending.raf = pending.frames < TUNING.tapFrames ? requestAnimationFrame(tick) : 0;
       done();
     };
@@ -233,6 +235,7 @@ window.WydTouch = (() => {
     point = options.point;
     onTap = options.onTap ?? (() => {});
     busy = options.busy ?? (() => false);
+    gameFrames = options.gameFrames ?? null;
     canvas.addEventListener("pointerdown", onDown, { passive: false });
     canvas.addEventListener("pointermove", onMove, { passive: false });
     canvas.addEventListener("pointerup", onUp, { passive: false });

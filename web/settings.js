@@ -466,7 +466,8 @@ window.WydSettings = (() => {
     displayNote.className = "wyd-settings-note";
 
     panel.append(soundTitle, music.row, effects.row, soundNote,
-      displayTitle, viewRow, resRow, confirm, scaleRow, layoutRow, fullscreen, displayNote);
+      displayTitle, viewRow, resRow, confirm, scaleRow, layoutRow,
+      ...(MOBILE ? window.WydPerf?.rows() ?? [] : []), fullscreen, displayNote);
     // No celular o tamanho é sempre "ajustar à tela".
     scaleRow.hidden = MOBILE;
     // No modo largo a resolução vem da proporção da tela (wideSize).

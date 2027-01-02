@@ -185,7 +185,7 @@ function probe() {
     },
     textInputActive: call("_wyd_text_input_active"),
     login: WydDevice.mobile ? { ...WydLogin.evidence, pin: { ...WydPin.evidence }, select: { ...WydSelect.evidence } } : null,
-    touch: WydDevice.mobile ? { ...WydTouch.evidence, ...WydMobileHud.evidence, pad: { ...WydPad.evidence, ...WydPad.state() }, auto: { ...WydAuto.evidence }, bag: { ...WydBag.evidence }, hero: { ...WydHero.evidence }, social: { ...WydSocial.evidence }, map: { ...WydMap.evidence }, icons: { ...WydIcons.evidence } } : null,
+    touch: WydDevice.mobile ? { ...WydTouch.evidence, ...WydMobileHud.evidence, pad: { ...WydPad.evidence, ...WydPad.state() }, auto: { ...WydAuto.evidence }, bag: { ...WydBag.evidence }, hero: { ...WydHero.evidence }, social: { ...WydSocial.evidence }, map: { ...WydMap.evidence }, perf: { ...WydPerf.evidence }, icons: { ...WydIcons.evidence } } : null,
     webgl2: call("_wyd_d3d9_is_webgl2"),
     glErrorTotal: call("_wyd_d3d9_gl_error_total"),
     settings: WydSettings.snapshot()
@@ -290,6 +290,7 @@ function wireTouch() {
   WydTouch.attach({
     canvas,
     busy: () => WydPad.busy(),
+    gameFrames: () => clientEvidence.frames,
     point: logicalPoint,
     send: (msg, flags, x, y, wheel) => call("_wyd_mouse_event", msg >>> 0, flags >>> 0, x | 0, y | 0, wheel | 0),
     onTap: () => { WydPad.tapped(); WydMobileHud.onCanvasTap(); }
@@ -408,6 +409,7 @@ async function start() {
         WydMap.attach({ call, heap: () => Module.HEAPU8, onOpen: () => WydMobileHud.closeKeyboard(),
           openOriginal: () => WydMobileHud.sendKey(WydMobileHud.keys.MAP) });
       }
+      if (WydDevice.mobile) WydPerf.attach(document.getElementById("wyd-hud"));
       canvas.focus();
       // Com um único servidor, a lista é pulada e o painel de login abre direto
       // (patch 0025). -1: não se aplica; null: runtime sem a exportação.
@@ -415,17 +417,22 @@ async function start() {
       // Login automático: só depois do primeiro salto da lista, uma vez por página.
       let portalLogin = null;
       let loginTries = 0;
-      const frame = () => {
+      const frame = now => {
+        if (WydDevice.mobile && !WydPerf.due(now)) {
+          requestAnimationFrame(frame);
+          return;
+        }
+        const beat = WydDevice.mobile ? WydPerf.every(15) : 15;
         try {
           if (WydDevice.mobile) WydSelect.frame();
           if (Module._wyd_tick_client() < 0) throw new Error("Falha no tick");
           if (WydDevice.mobile) {
             WydPad.frame();
-            if (clientEvidence.frames % 5 === 0) WydMobileHud.vitals();
+            if (clientEvidence.frames % WydPerf.every(5) === 0) WydMobileHud.vitals();
             WydMobileHud.marker();
           }
           if (clientEvidence.frames++ === 0) Loader.done();
-          if (clientEvidence.frames % 15 === 1) {
+          if (clientEvidence.frames % beat === 1) {
             let skipped = 0;
             if (autoServer) {
               const result = call("_wyd_selectserver_auto");
@@ -467,6 +474,7 @@ async function start() {
               WydMap.update();
             }
           }
+          if (WydDevice.mobile) WydPerf.done(now, clientEvidence.probe?.field.hasMyHuman === 1);
           requestAnimationFrame(frame);
         } catch (error) {
           clientEvidence.errors.push(String(error));
