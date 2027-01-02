@@ -1474,3 +1474,22 @@ Estados permitidos: Pendente, Em andamento, Bloqueada (motivo específico), Vali
 - **Comandos e resultados:** `verify_mobile_ui.mjs` 608/608 (controles 172, login 40, PIN 24, seleção 48, automático 32, inventário 48, loja e banco 68, personagem 70, grupo e troca 104, desktop 2; runtime falso, emulação Chromium); `settings:ui` 26, `loading:ui` 33, `chat:ui` 24 sem falha em Chromium (Firefox ausente); 16 testes Python; build real com os patches 0001–0045, 0 símbolos indefinidos; `check_public_exports`: 0 problemas.
 - **Não executado:** dataset, servidor, aparelho e duas sessões reais.
 - **Próximo passo:** com duas contas, convidar, aceitar, tirar e sair; trocar um item barato e um pouco de gold; relogar as duas e conferir as bolsas.
+
+## Sessão de 27/12/2026 — mapa no celular
+
+- **Pedido do usuário:** seguir para a próxima etapa (mapa), sem relato de teste das partes dos PRs #61 a #63.
+- **Decisão:** [ADR 036](decisions/036-mobile-map.md).
+- **Arquivos:** novos `patches/openwyd/0046-map.patch`, `web/map.js`, `web/map.css`; `web/client.js`, `web/client.html`, `web/mobile-hud.js`, `tools/verify_mobile_ui.mjs` (parte `map`), ADR 036.
+- **Comandos e resultados:** `verify_mobile_ui.mjs` 664/664 (controles 172, login 40, PIN 24, seleção 48, automático 32, inventário 48, loja e banco 68, personagem 70, grupo e troca 104, mapa 56, desktop 2; runtime falso, emulação Chromium); `settings:ui` 26, `loading:ui` 33, `chat:ui` 24 sem falha em Chromium (Firefox ausente); 16 testes Python; build real com os patches 0001–0046, 0 símbolos indefinidos; `check_public_exports`: 0 problemas.
+- **Não executado:** dataset, servidor e aparelho; as imagens reais do mapa não foram vistas.
+- **Próximo passo:** no aparelho, comparar o mapa com o do jogo, marcar um lugar, andar até ele e girar a câmera.
+
+## Sessão de 02/01/2027 — fluidez no celular
+
+- **Pedido do usuário:** seguir para a próxima etapa no mesmo PR (#64), sem relato de teste das partes anteriores.
+- **Decisão:** [ADR 037](decisions/037-mobile-frame-rate.md).
+- **Arquivos:** novo `web/perf.js`; `web/client.js`, `web/client.html`, `web/settings.js`, `web/touch.js`, `web/more.js`, `web/mobile.css`, `tools/verify_mobile_ui.mjs` (parte `perf`), ADR 037. Sem patch no C++.
+- **Corrigido junto:** os botões de jogo ficavam por cima do painel ⚙ em telas estreitas; a seta das listas esperava a leitura periódica para mudar (o teste do banco falhou uma vez por isso).
+- **Comandos e resultados:** `verify_mobile_ui.mjs` 693/693 (as partes anteriores, 664, e fluidez, 29; runtime falso, emulação Chromium); `settings:ui` 26, `loading:ui` 33, `chat:ui` 24 sem falha em Chromium (Firefox ausente); 16 testes Python; `check_public_exports`: 0 problemas.
+- **Não executado:** dataset, servidor e aparelho. Não há medida real de fluidez, aquecimento ou bateria.
+- **Próximo passo:** no aparelho, ligar o medidor e anotar FPS, início e minutos depois de uns 20 minutos, em 60 e em 30.

@@ -23,7 +23,7 @@ const FAKE_RUNTIME = `
   const vit = window.vit = { score: [320, 1280, 90, 400, 119], exp: 45.678, mount: [-1, -1], hidden: 0, calls: 0, chatLeft: -1, through: [] };
   // Barra de skills, atalhos e ícones (desenho sintético, uma cor por item).
   const belt = window.belt = { page: 0, items: { 0: 5000, 1: 5001, 10: 5010 }, wait: {}, quick: [[400, 25], [401, 0], [0, 0]], noIcon: [], reads: 0, size: [0, 0] };
-  Module.HEAPU8 = new Uint8Array(16384);
+  Module.HEAPU8 = new Uint8Array(1 << 18);
   const bag = window.bag = { pages: 3, box: 0, message: "", text: [], log: [], result: 1, counter: 0, bank: 5000, items: {
     "1:0": [400, 25, 0, 5, "Po\xe7\xe3o_de_Cura", ["Recupera HP", "linha escura"]],
     "1:6": [1100, 0, 9, 2, "Espada +9", ["Ataque 120", "", "Requer n\xedvel 200", ...Array(9).fill("B\xf4nus")]],
@@ -41,6 +41,8 @@ const FAKE_RUNTIME = `
   // Grupo e troca: linhas [id, estado, nível, nome]; ofertas são itens de bag (6: e 7:).
   const social = window.social = { party: [], near: {}, asking: 0, trade: [0, 0, 0, 0, 0, 0], wait: 0, bagLeft: 0, ok: 1, log: [],
     act(...a) { social.log.push(a.join(":")); return social.ok; } };
+  // Mapa: bloco atual, lugares [x, y, cor, nome] e blocos sem imagem.
+  const map = window.map = { block: [0, 0], places: [], none: false, camera: Math.PI / 4, angle: 0, original: 0, reads: [] };
   const world = window.world = {
     list: [], cursor: [0, 0], hover: 0, L: false, R: false, moving: false, panels: 0, slot: -1, log: [], auto: [0, 2, 30, 30], autoLog: [],
     at(id) { return id === 7 ? { sx: Module.canvas.width / 2, sy: Module.canvas.height / 2, x: 100, y: 100 } : world.list.find(e => e.id === id); },
@@ -98,6 +100,19 @@ const FAKE_RUNTIME = `
     _wyd_item_icon_size: w => belt.size[w],
     _wyd_field_human_name: id => social.near[id] ? bag.str(social.near[id]) : 0,
     _wyd_field_human_present: id => world.at(id) ? 1 : 0,
+    _wyd_field_ground_index_x: () => map.block[0], _wyd_field_ground_index_y: () => map.block[1],
+    _wyd_field_human_angle: () => map.angle, _wyd_field_human_die: () => 0,
+    _wyd_map_camera: () => map.camera, _wyd_map_original: () => map.original,
+    _wyd_map_place: (i, f) => map.places[i]?.[f] ?? 0,
+    _wyd_map_place_name: i => bag.str(map.places[i]?.[3] ?? ""),
+    // Cada bloco: metade oeste escura, metade leste clara, faixa norte vermelha; alfa 0, como pode vir do jogo.
+    _wyd_map_tile: (x, y) => {
+      map.reads.push(x + ',' + y);
+      if (map.none || x < 0 || y < 0) return 0;
+      const at = 1 << 17;
+      for (let i = 0; i < 128 * 128; i++) Module.HEAPU8.set(i < 128 * 16 ? [200, 0, 0, 0] : i % 128 < 64 ? [0, 60, 0, 0] : [0, 160, 0, 0], at + i * 4);
+      return at;
+    },
     _wyd_field_party_count: () => social.party.length,
     _wyd_field_party_value: (r, f) => social.party[r]?.[f] ?? -1,
     _wyd_party_name: r => bag.str(social.party[r]?.[3] ?? ""),
@@ -182,7 +197,7 @@ const FAKE_RUNTIME = `
   // envio mostra "Conectando" e a resposta chega depois, como aviso ou troca de cena.
   if (window.fakeLogin) {
     const L = window.login = { state: 7, scene: 'list', ready: true, box: 0, message: '', sent: [] };
-    Module.HEAPU8 = new Uint8Array(16384);
+    Module.HEAPU8 = new Uint8Array(1 << 18);
     const latin1 = b => String.fromCharCode(...b.slice(0, b.indexOf(0)));
     Object.assign(Module, {
       _wyd_get_game_state: () => L.state,
@@ -323,7 +338,7 @@ function toScreen(box, boot, lx, ly) {
 }
 
 const browser = await chromium.launch({ headless: true });
-// Partes independentes, para rodar em paralelo: --part=controls|login|pin|select|auto|bag|counter|hero|social|desktop.
+// Partes independentes, para rodar em paralelo: --part=controls|login|pin|select|auto|bag|counter|hero|social|map|perf|desktop.
 const part = process.argv.find(a => a.startsWith('--part='))?.slice(7);
 const phones = name => !part || part === name ? ['Pixel 7', 'iPhone 14'] : [];
 
@@ -2030,6 +2045,291 @@ for (const deviceName of phones('social')) {
   await context.close();
 }
 
+// O limitador com telas de várias taxas e o relógio simulado: um minuto de verdade não caberia aqui.
+if (!part || part === 'perf') {
+  console.log('\n# fluidez — relógio simulado');
+  const source = readFileSync(join(WEB, 'perf.js'), 'utf8');
+  const run = (saved, hz, ms, jitter = 0, from = 0) => {
+    const store = { 'wyd.perf': saved };
+    const window = {};
+    let clock = 0;
+    new Function('window', 'localStorage', 'performance', 'document', source)(window,
+      { getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = v; } }, { now: () => clock }, {});
+    let frames = 0;
+    const n = Math.round(ms * hz / 1000);
+    for (let i = 1; i <= n; i++) {
+      const now = 1000 + from + i * 1000 / hz + (i % 2 ? jitter : -jitter);
+      if (!window.WydPerf.due(now)) continue;
+      clock += 9;
+      frames++;
+      window.WydPerf.done(now, true);
+    }
+    return { rate: frames * 1000 / ms, e: window.WydPerf.evidence };
+  };
+  for (const [hz, cap, want] of [[60, 60, 60], [90, 60, 60], [120, 60, 60], [144, 60, 60], [60, 30, 30], [90, 30, 30], [120, 30, 30], [30, 60, 30], [45, 60, 45]]) {
+    const r = run(JSON.stringify({ cap }), hz, 10000, 1);
+    check(`tela de ${hz} Hz com limite ${cap}: ${want} quadros`, Math.abs(r.rate - want) <= want * 0.02, r.rate.toFixed(1));
+  }
+  const long = run(null, 60, 185000);
+  check('medidor: início, último minuto, tempo e custo', long.e.first === 60 && long.e.recent === 60 && long.e.minutes === 3
+    && long.e.work === 9 && long.e.fps === 60, JSON.stringify(long.e));
+  check('preferência estragada vale o padrão', run('{"cap":7', 120, 2000).e.cap === 60);
+}
+
+for (const deviceName of phones('perf')) {
+  console.log(`\n# fluidez — ${deviceName}`);
+  const d = devices[deviceName];
+  const view = { width: d.viewport.height, height: d.viewport.width };
+  const context = await browser.newContext({ ...d, viewport: view, screen: view });
+  const page = await context.newPage();
+  page.setDefaultTimeout(5000);
+  const errors = [];
+  page.on('pageerror', e => errors.push(String(e)));
+  await page.goto(base);
+  await ready(page);
+  await page.evaluate(() => { window.fakeInField = true; vit.score = [640, 1280, 90, 400, 119, 1000]; });
+  await sleep(600);
+  // Quadros do jogo por quadro da tela: não depende de a máquina do teste estar lenta.
+  const ratio = () => page.evaluate(() => new Promise(done => {
+    const from = clientEvidence.frames, began = performance.now();
+    let screen = 0;
+    const tick = () => { screen++; const ms = performance.now() - began; if (ms < 1500) return requestAnimationFrame(tick); done({ game: clientEvidence.frames - from, screen, ms }); };
+    requestAnimationFrame(tick);
+  }));
+  let r = await ratio();
+  check(`${deviceName}: padrão fluido roda todo quadro da tela`, r.game >= r.screen * 0.9 && r.game * 1000 / r.ms <= 63, JSON.stringify(r));
+  check(`${deviceName}: medidor escondido por padrão`, !await page.locator('.wyd-fps').isVisible());
+
+  await page.tap('.wyd-settings > summary');
+  await page.selectOption('#wyd-fps', '30');
+  const covered = await page.evaluate(() => [...document.querySelectorAll('.wyd-settings-panel button, .wyd-settings-panel select')].filter(e => {
+    e.scrollIntoView({ block: 'nearest' });
+    const b = e.getBoundingClientRect();
+    return b.width && [0.05, 0.5, 0.95].some(k => !e.contains(document.elementFromPoint(b.left + b.width * k, b.top + b.height / 2)));
+  }).map(e => e.id || e.textContent));
+  check(`${deviceName}: nada cobre o painel de configurações`, covered.length === 0, covered.join());
+  await page.locator('#wyd-fps-meter').scrollIntoViewIfNeeded();
+  await page.tap('#wyd-fps-meter');
+  if (process.env.MOBILE_SHOT) await page.screenshot({ path: `${process.env.MOBILE_SHOT}-perf-painel-${deviceName.replace(' ', '')}.png` });
+  await page.tap('.wyd-settings > summary');
+  r = await ratio();
+  check(`${deviceName}: economia fica em 30, sem recarregar`, r.game * 1000 / r.ms <= 32 && r.game * 1000 / r.ms >= 24, JSON.stringify(r));
+  const text = await page.locator('.wyd-fps').textContent();
+  check(`${deviceName}: medidor mostra FPS, custo e tempo`, /^FPS (2[4-9]|3[0-2]) · \d+ ms · 0 min$/.test(text), text);
+  const boxes = await page.evaluate(() => {
+    const b = document.querySelector('.wyd-fps').getBoundingClientRect();
+    const over = [...document.querySelectorAll('#wyd-hud button, .wyd-pad-stick, .wyd-vitals')].filter(e => {
+      const r = e.getBoundingClientRect();
+      return r.width && r.left < b.right && r.right > b.left && r.top < b.bottom && r.bottom > b.top;
+    });
+    return over.map(e => e.className);
+  });
+  check(`${deviceName}: medidor não cobre botão nem barra`, boxes.length === 0, boxes.join());
+  if (process.env.MOBILE_SHOT) await page.screenshot({ path: `${process.env.MOBILE_SHOT}-perf-medidor-${deviceName.replace(' ', '')}.png` });
+
+  // O jogo lê o botão uma vez por quadro: com 30, o toque ainda precisa de 2 quadros do jogo.
+  const cdp = await context.newCDPSession(page);
+  await page.evaluate(() => {
+    window.held = [];
+    const mouse = Module._wyd_mouse_event;
+    let from = 0;
+    Module._wyd_mouse_event = (m, ...rest) => {
+      if (m === 0x0201) from = clientEvidence.frames;
+      if (m === 0x0202) held.push(clientEvidence.frames - from);
+      return mouse(m, ...rest);
+    };
+  });
+  for (let i = 0; i < 4; i++) {
+    await touch(cdp).tap(view.width * 0.4, view.height * 0.4);
+    await sleep(260);
+  }
+  const held = await page.evaluate(() => window.held);
+  check(`${deviceName}: em 30 o toque dura pelo menos 2 quadros do jogo`, held.length === 4 && held.every(n => n >= 2), held.join());
+
+  await page.reload();
+  await ready(page);
+  await page.evaluate(() => { window.fakeInField = true; vit.score = [640, 1280, 90, 400, 119, 1000]; });
+  await sleep(600);
+  check(`${deviceName}: escolhas lembradas`, await page.evaluate(() => document.getElementById('wyd-fps').value) === '30'
+    && await page.locator('.wyd-fps').isVisible());
+  check(`${deviceName}: nenhum erro de página`, errors.length === 0, errors.join());
+  await context.close();
+}
+
+for (const deviceName of phones('map')) {
+  console.log(`\n# mapa — ${deviceName}`);
+  const d = devices[deviceName];
+  const view = { width: d.viewport.height, height: d.viewport.width };
+  const context = await browser.newContext({ ...d, viewport: view, screen: view });
+  const page = await context.newPage();
+  page.setDefaultTimeout(5000);
+  const errors = [];
+  page.on('pageerror', e => errors.push(String(e)));
+  await page.goto(base);
+  await ready(page);
+  const hud = '.wyd-hud-btn[title="Mapa (M)"]', mini = '.wyd-map-mini', big = '#wyd-map';
+  const visible = q => page.locator(q).isVisible();
+  const press = label => page.locator(`${big} button:visible`, { hasText: label }).first().tap();
+  const set = async (f, arg) => { await page.evaluate(f, arg); await sleep(350); };
+  const textOf = q => page.locator(q).textContent();
+  // Cor no ponto do canvas, em px de tela a partir do centro.
+  const color = (q, dx, dy) => page.evaluate(([q, dx, dy]) => {
+    const c = document.querySelector(q), k = c.width / c.clientWidth;
+    return [...c.getContext('2d').getImageData(Math.round(c.width / 2 + dx * k), Math.round(c.height / 2 + dy * k), 1, 1).data].join();
+  }, [q, dx, dy]);
+  const GREEN = '0,160,0,255', DARK = '0,60,0,255';
+  // (1090, 1080): bloco (8, 8), 2 unidades a leste do meio do bloco.
+  await set(() => {
+    window.fakeInField = true;
+    vit.score = [640, 1280, 90, 400, 119, 1000];
+    map.block = [8, 8];
+    map.places = [[1130, 1090, 0xFF44AA44, 'Armia'], [1300, 1080, 0xFFFFFFFF, 'Loja_de_Po\xe7\xf5es'], [3000, 3000, 0xFFFFFFFF, 'Longe'], [0, 0, 0, '']];
+    Module._wyd_field_myhuman_x = () => map.me[0];
+    Module._wyd_field_myhuman_y = () => map.me[1];
+    map.me = [1090, 1080];
+    social.near = { 7: 'Eu', 21: 'Bruna' };
+    social.party = [[7, 2, 119, 'Eu'], [21, 0, 99, 'Bruna']];
+  });
+  for (let i = 0; i < 40 && await page.evaluate(() => map.reads.length) < 9; i++) await sleep(100);
+  await sleep(400);
+  check(`${deviceName}: o minimapa aparece sozinho e lê os 9 blocos uma vez cada`, await visible(mini) && await page.evaluate(() => map.reads.length === 9 && new Set(map.reads).size === 9), await page.evaluate(() => map.reads.join(' ')));
+  check(`${deviceName}: o minimapa mostra a posição`, await textOf(`${mini} span`) === '1090 1080');
+  // Com a câmera a 45°, leste fica à direita e para cima; oeste, à esquerda e para baixo.
+  const sides = [await color(`${mini} canvas`, 20, -20), await color(`${mini} canvas`, -20, 20)];
+  check(`${deviceName}: o mapa fica girado como a câmera, sem transparência`, sides[0] === GREEN && sides[1] === DARK, sides.join(' '));
+  await set(() => { map.camera = Math.PI / 2; });
+  const north = [await color(`${mini} canvas`, 25, 0), await color(`${mini} canvas`, -25, 0)];
+  check(`${deviceName}: girar a câmera gira o mapa`, north[0] === GREEN && north[1] === DARK, north.join(' '));
+  await set(() => { map.camera = Math.PI / 4; world.list = [{ id: 1500, mob: true, x: 1100, y: 1070, sx: 9, sy: 9 }, { id: 21, x: 1080, y: 1090, sx: 9, sy: 9 }]; });
+  // 10 a leste e 10 ao sul = 14,1 unidades à direita na tela.
+  const dots = [await color(`${mini} canvas`, 22.6, 0), await color(`${mini} canvas`, -22.6, 0)];
+  check(`${deviceName}: monstro e membro do grupo no lugar certo`, dots[0] === '255,93,74,255' && dots[1] === '111,224,122,255', dots.join(' '));
+
+  // O minimapa não cobre outros botões; na tela baixa, some.
+  for (const [w, h] of [[view.width, view.height], [852, 393], [667, 340], [667, 285]]) {
+    await page.setViewportSize({ width: w, height: h });
+    await sleep(300);
+    const s = await page.evaluate(q => {
+      const m = document.querySelector(q), r = m.getBoundingClientRect();
+      const hit = [...document.querySelectorAll('#wyd-hud button, .wyd-stick, .wyd-vitals, .wyd-target')].filter(b => b !== m && b.offsetWidth)
+        .filter(b => { const o = b.getBoundingClientRect(); return o.left < r.right && r.left < o.right && o.top < r.bottom && r.top < o.bottom; });
+      return { shown: !!m.offsetWidth, w: Math.round(r.width), right: r.right <= innerWidth, hit: hit.map(b => b.title || b.className) };
+    }, mini);
+    check(`${deviceName}: minimapa livre dos botões (${w}x${h})`, h < 330 ? !s.shown : s.shown && s.w >= 60 && s.right && !s.hit.length, JSON.stringify(s));
+    if (process.env.MOBILE_SHOT) await page.screenshot({ path: `${process.env.MOBILE_SHOT}-map-mini-${h}-${deviceName.replace(/\s/g, '')}.png` });
+  }
+  await page.setViewportSize(view);
+  await sleep(300);
+
+  await page.locator(mini).tap();
+  await sleep(300);
+  const list = await page.locator('.wyd-map-place').allTextContents();
+  check(`${deviceName}: tocar no minimapa abre o mapa, com os lugares do mais perto ao mais longe`, await visible(big)
+    && list.join('|') === 'Armia41 passos|Loja de Poções210 passos', list.join('|'));
+  for (const [w, h] of [[view.width, view.height], [852, 393], [667, 285]]) {
+    await page.setViewportSize({ width: w, height: h });
+    await notch(page, w === 852);
+    await sleep(300);
+    const s = await page.evaluate(q => {
+      const root = document.querySelector(q), box = root.firstElementChild.getBoundingClientRect(), area = root.querySelector('.wyd-map-area canvas').getBoundingClientRect();
+      const all = [...root.querySelectorAll('button')].filter(x => x.offsetWidth), rects = all.filter(x => !x.closest('.wyd-social-list')).map(x => x.getBoundingClientRect());
+      return { in: box.top >= 0 && box.left >= 0 && box.bottom <= innerHeight && box.right <= innerWidth, area: [area.width, area.height].map(Math.round),
+        small: all.map(x => x.getBoundingClientRect()).filter(r => r.width < 39.5 || r.height < 39.5).length, list: root.querySelector('.wyd-social-list').clientHeight,
+        out: rects.filter(r => r.bottom > box.bottom || r.right > box.right || r.top < box.top || r.left < box.left).length,
+        over: rects.filter((r, i) => rects.some((q, j) => j > i && r.left < q.right - 1 && q.left < r.right - 1 && r.top < q.bottom - 1 && q.top < r.bottom - 1)).length };
+    }, big);
+    check(`${deviceName}: mapa grande cabe, sem sobrepor (${w}x${h})`, s.in && !s.small && !s.out && !s.over && s.area[0] >= 380 && s.area[1] >= 230 && s.list >= 44, JSON.stringify(s));
+    if (process.env.MOBILE_SHOT) await page.screenshot({ path: `${process.env.MOBILE_SHOT}-map-grande-${h}-${deviceName.replace(/\s/g, '')}.png` });
+  }
+  await notch(page, false);
+  await page.setViewportSize(view);
+  await sleep(300);
+
+  // Marcar pela lista, pelo mapa e tirar.
+  await press('Armia');
+  await sleep(300);
+  check(`${deviceName}: tocar no lugar marca e centraliza nele`, await textOf('.wyd-map-state') === 'Armia: 41 passos' && await color(`${big} canvas`, 0, 0) === '255,157,60,255', await color(`${big} canvas`, 0, 0));
+  await press('Onde estou');
+  await press('Tirar marca');
+  await sleep(300);
+  check(`${deviceName}: tirar a marca`, await textOf('.wyd-map-state') === 'Toque para marcar');
+  const box = await page.locator(`${big} canvas`).first().boundingBox();
+  const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
+  // 1,4 px por unidade: 100 px acima = 71 passos.
+  await page.touchscreen.tap(cx, cy - 100);
+  await sleep(300);
+  check(`${deviceName}: tocar no mapa marca o ponto`, await textOf('.wyd-map-state') === 'Ponto marcado: 71 passos', await textOf('.wyd-map-state'));
+  await page.touchscreen.tap(cx, cy - 100);
+  await sleep(300);
+  check(`${deviceName}: tocar de novo tira a marca`, await textOf('.wyd-map-state') === 'Toque para marcar');
+  const cdp = await context.newCDPSession(page);
+  const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+  await touch('touchStart', cx, cy);
+  for (let i = 1; i <= 5; i++) await touch('touchMove', cx + 60 * i / 5, cy);
+  await touch('touchEnd');
+  await sleep(300);
+  const moved = await color(`${big} canvas`, 60, 0);
+  check(`${deviceName}: arrastar move o mapa junto com o dedo, sem marcar`, moved === '255,243,207,255' && await textOf('.wyd-map-state') === 'Toque para marcar' && await page.locator(`${big} button`, { hasText: 'Onde estou' }).isVisible(), moved);
+  await press('Onde estou');
+  await page.locator(`${big} button[aria-label="Aproximar"]`).tap();
+  await sleep(300);
+  check(`${deviceName}: aproximar tem limite`, await page.locator(`${big} button[aria-label="Aproximar"]`).isDisabled() && await color(`${big} canvas`, 0, 0) === '255,243,207,255');
+
+  // Marca longe: seta na borda do minimapa; chegando, some.
+  await press('Loja');
+  await page.locator(`${big} button[aria-label="Fechar"]`).tap();
+  await sleep(300);
+  check(`${deviceName}: o minimapa mostra a distância da marca`, !await visible(big) && await textOf(`${mini} span`) === '210 passos');
+  if (process.env.MOBILE_SHOT) await page.screenshot({ path: `${process.env.MOBILE_SHOT}-map-marca-${deviceName.replace(/\s/g, '')}.png` });
+  await set(() => { map.me = [1298, 1080]; map.block = [10, 8]; });
+  await sleep(300);
+  check(`${deviceName}: teleporte tira a marca`, await textOf(`${mini} span`) === '1298 1080');
+  await sleep(1500);
+  check(`${deviceName}: mudar de área lê só os blocos novos`, await page.evaluate(() => new Set(map.reads).size === map.reads.length && map.reads.includes('11,9')), await page.evaluate(() => map.reads.join(' ')));
+
+  await set(() => { map.me = [1290, 1080]; });
+  await page.tap(hud);
+  await sleep(300);
+  await press('Loja');
+  await page.tap(`${big} button[aria-label="Fechar"]`);
+  await sleep(300);
+  const going = await textOf(`${mini} span`);
+  await set(() => { map.me = [1297, 1081]; });
+  check(`${deviceName}: chegar ao lugar tira a marca`, going === '10 passos' && await textOf(`${mini} span`) === '1297 1081', going);
+
+  // Esconder, janelas do jogo e mapa original.
+  await page.tap(hud);
+  await sleep(300);
+  await press('Esconder minimapa');
+  await sleep(300);
+  await page.tap(`${big} button[aria-label="Fechar"]`);
+  await sleep(300);
+  check(`${deviceName}: esconder o minimapa fica lembrado`, !await visible(mini) && await page.evaluate(() => localStorage.getItem('wyd.minimap')) === '0');
+  await page.tap(hud);
+  await sleep(300);
+  await press('Mostrar minimapa');
+  await set(() => { bag.box = 601; social.asking = 21; });
+  check(`${deviceName}: pergunta do jogo fecha o mapa`, !await visible(big));
+  await set(() => { bag.box = 0; social.asking = 0; fake.keys.length = 0; });
+  await page.tap(hud);
+  await sleep(300);
+  await press('Mapa do jogo');
+  await sleep(100);
+  const sent = await page.evaluate(() => fake.keys.filter(k => k[1] === 0x4d).length);
+  await set(() => { map.original = 1; });
+  const gone = !await visible(mini);
+  await page.tap(hud);
+  await sleep(300);
+  check(`${deviceName}: o mapa do jogo continua a um toque, e o botão o fecha`, sent > 0 && gone && !await visible(big) && await page.evaluate(() => fake.keys.filter(k => k[1] === 0x4d).length) === 2 * sent);
+  await set(() => { map.original = 0; map.none = true; map.block = [30, 30]; map.me = [3900, 3900]; });
+  await page.tap(hud);
+  await sleep(1600);
+  check(`${deviceName}: lugar sem imagem avisa e não lê sem parar`, await visible('.wyd-map-empty') && await page.evaluate(() => map.reads.filter(r => r === '30,30').length === 1));
+  await set(() => { window.fakeInField = false; });
+  check(`${deviceName}: sair do jogo fecha tudo`, !await visible(big) && !await visible(mini) && errors.length === 0, errors.join());
+  await context.close();
+}
+
 // 13. Desktop continua desktop (sem toque, ponteiro fino).
 if (!part || part === 'desktop') {
   console.log('\n# desktop');
@@ -2047,7 +2347,7 @@ if (!part || part === 'desktop') {
   await ready(page);
   const s = await page.evaluate(() => ({ ui: document.documentElement.dataset.ui ?? null, boot: fake.bootCanvas,
     hud: !!document.getElementById('wyd-hud'), rotate: getComputedStyle(document.getElementById('wyd-rotate')).display,
-    kb: !!document.getElementById('wyd-keyboard') || !!document.getElementById('wyd-login') || !!document.getElementById('wyd-pin') || !!document.getElementById('wyd-auto') || !!document.getElementById('wyd-select') || !!document.getElementById('wyd-social') }));
+    kb: !!document.getElementById('wyd-keyboard') || !!document.getElementById('wyd-login') || !!document.getElementById('wyd-pin') || !!document.getElementById('wyd-auto') || !!document.getElementById('wyd-select') || !!document.getElementById('wyd-social') || !!document.getElementById('wyd-map') }));
   check('desktop: layout inalterado', s.ui === null && s.boot.join('x') === '800x600' && !s.hud && !s.kb && s.rotate === 'none', JSON.stringify(s));
   const c = await page.evaluate(() => ({ hidden: document.getElementById('chat').hidden,
     sockets: (window.__sockets || []).filter(u => /chat/i.test(u)).length }));
